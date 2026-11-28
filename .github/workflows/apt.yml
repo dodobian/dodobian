@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 The Dodobian authors
+#
+# Tests the archive tooling (apt/test.sh): keygen, fetch's checks on where packages come from, the
+# guards that keep a release from overwriting the archive, signing, the check in a clean container
+# with the real source and pin, and the upload order. Runs without secrets: the key is made in a
+# throwaway keyring, gh is a stub, the upload target is a local directory. Weekly too, because
+# the check depends on Debian forky, which moves.
+name: apt
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - apt/**
+      - packages/build.sh
+      - packages/dodobian-archive-keyring/**
+      - .github/workflows/apt.yml
+  pull_request:
+    paths:
+      - apt/**
+      - packages/build.sh
+      - packages/dodobian-archive-keyring/**
+      - .github/workflows/apt.yml
+  schedule:
+    - cron: "30 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apt-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # fetch checks a run against main's history, so the test needs that history.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test the archive tooling
+        run: apt/test.sh

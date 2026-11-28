@@ -1,0 +1,259 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 The Dodobian authors
+#
+# Tests apt/release.sh and apt/keygen.sh end to end, failure paths first, without secrets, the
+# network to GitHub or the real server: the archive key is made by keygen.sh in a throwaway
+# keyring, gh is a stub that hands out prepared "CI runs", and the upload target is a local
+# directory reached through the same rsync an upload uses.
+#
+# Usage: apt/test.sh [case...]     every case, or the named ones (fetch build_guards release pin keygen)
+# APT_TEST_RELEASE and APT_TEST_KEYGEN run the cases against another copy of a script: that is how a
+# new case is proven to fail, once, by breaking its guard in a copy (the result goes in the commit
+# message; the broken copies are not kept).
+# Needs docker, bash, git (with origin/main fetched), gpg, rsync. Installs nothing on the host;
+# leaves only build/dodobian-archive-keyring (a normal build of the package) and build/apt/.
+# SC2015: ok and bad always return 0, so "test && ok || bad" is an if-then-else here.
+# SC2016: the single-quoted strings are scripts run inside the container, expanded there.
+# shellcheck disable=SC2015,SC2016
+set -u
+export LC_ALL=C
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+image=${DODOBIAN_BUILD_IMAGE:-debian:forky@sha256:f3671d5a279b1ae356c7318ce6cdb84c600c2063d708ee97d3cce607bebfb85a}
+suite=forky-testing
+work=$(mktemp -d "${TMPDIR:-/tmp}/dodobian-apt-test.XXXXXX")
+cleanup() {
+	gpgconf --homedir "$work/gnupg" --kill gpg-agent 2>/dev/null
+	for d in "$work"/kg-*/gnupg; do [ -d "$d" ] && gpgconf --homedir "$d" --kill gpg-agent 2>/dev/null; done
+	rm -rf "$work"
+}
+trap cleanup EXIT
+failures=0
+
+say() { printf '%s\n' "$*"; }
+step() { say "== $*"; }
+ok() { say "PASS $*"; }
+bad() { say "FAIL $*"; failures=$((failures + 1)); }
+in_image() { docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$work:/w" "$image" sh -euc "$1"; }
+
+# Run a command and judge it: <label> <want: pass|fail> <pattern in output> <stdin> <cmd...>
+expect() {
+	local label=$1 want=$2 pat=$3 input=$4 out rc; shift 4
+	out=$(printf '%s\n' "$input" | "$@" 2>&1); rc=$?
+	if { [ "$want" = pass ] && [ $rc = 0 ]; } || { [ "$want" = fail ] && [ $rc != 0 ]; }; then
+		if printf '%s' "$out" | grep -q -- "$pat"; then ok "$label"; return 0; fi
+	fi
+	bad "$label (exit $rc): $(printf '%s' "$out" | tail -n 2 | tr '\n' ' ')"
+	return 1
+}
+
+# ---------------------------------------------------------------- fixtures
+
+fixtures() {
+	step "fixtures"
+	git -C "$root" fetch -q origin main || { say "cannot fetch origin/main"; exit 2; }
+	main=$(git -C "$root" rev-parse origin/main)
+	older=$(git -C "$root" rev-parse origin/main~1 2>/dev/null) || { say "origin/main has no parent here (shallow clone?)"; exit 2; }
+	real_rsync=$(command -v rsync)
+
+	# The archive key, made by keygen.sh itself, and a second key for a keyring that lies.
+	for k in main other; do
+		kg=$work/kg-$k; mkdir -p "$kg/apt" "$kg/gnupg"; chmod 700 "$kg/gnupg"
+		cp "$root/apt/keygen.sh" "$kg/apt/"
+		printf 'pinentry-mode loopback\npassphrase test\nbatch\n' >"$kg/gnupg/gpg.conf"
+		GNUPGHOME=$kg/gnupg sh "$kg/apt/keygen.sh" "$kg/out" >"$kg/log" 2>&1 ||
+			{ say "keygen failed:"; tail -5 "$kg/log"; exit 2; }
+	done
+	export GNUPGHOME=$work/kg-main/gnupg
+	key=$work/kg-main/packages/dodobian-archive-keyring/keyrings/dodobian-archive-keyring.asc
+	otherkey=$work/kg-other/packages/dodobian-archive-keyring/keyrings/dodobian-archive-keyring.asc
+	export DODOBIAN_ARCHIVE_KEY=$key
+
+	# The keyring package as packages/build.sh builds it, with the test key put in its place.
+	sh "$root/packages/build.sh" dodobian-archive-keyring >"$work/keyring-build.log" 2>&1 ||
+		{ say "keyring package build failed:"; tail -5 "$work/keyring-build.log"; exit 2; }
+	mkdir -p "$work/kr"
+	cp "$root"/build/dodobian-archive-keyring/*.deb "$root"/build/dodobian-archive-keyring/*.dsc \
+		"$root"/build/dodobian-archive-keyring/*.tar.xz "$work/kr/"
+	cp "$key" "$work/kr/test.asc"; cp "$otherkey" "$work/kr/other.asc"
+	in_image '
+		cd /w/kr; deb=$(ls dodobian-archive-keyring_*_all.deb)
+		repack() { # <out> <edit>
+			rm -rf t && dpkg-deb -R "$deb" t && eval "$2" && dpkg-deb --root-owner-group -b t "$1" >/dev/null; }
+		k=t/usr/share/keyrings/dodobian-archive-keyring.asc
+		repack good.deb "cp test.asc $k"
+		repack lying.deb "cp other.asc $k"
+		rm -rf t'
+
+	# Stand-ins for our other packages: labwc for two architectures with a debug package beside it,
+	# a session that depends on it, an all-architecture package also left in the arm64 build.
+	in_image '
+		mk() { # <name> <version> <arch> [depends]
+			d=/w/pkgs/t; rm -rf $d; mkdir -p $d/DEBIAN /w/pkgs
+			printf "Package: %s\nVersion: %s\nArchitecture: %s\nMaintainer: test <test@example.org>\nDescription: test stand-in\n" "$1" "$2" "$3" >$d/DEBIAN/control
+			[ -z "${4:-}" ] || echo "Depends: $4" >>$d/DEBIAN/control
+			dpkg-deb --root-owner-group -b $d /w/pkgs/$1_$2_$3.deb >/dev/null; rm -rf $d; }
+		mk labwc 0.20.3-1+dodobian9 amd64; mk labwc 0.20.3-1+dodobian9 arm64
+		mk labwc-dbgsym 0.20.3-1+dodobian9 amd64
+		mk dodo-session 0.0.9 all labwc; mk dodo-theme 0.0.9 all'
+
+	# What gh run download hands out: one directory per artifact, as CI names them.
+	art() { # <dir> <artifact name> <files...>
+		local d=$1/$2; shift 2; mkdir -p "$d"; cp "$@" "$d/"; }
+	for set in good lying; do
+		a=$work/art-$set
+		art "$a" labwc-amd64 "$work"/pkgs/labwc_*_amd64.deb "$work"/pkgs/labwc-dbgsym_*.deb
+		art "$a" labwc-arm64 "$work"/pkgs/labwc_*_arm64.deb "$work"/pkgs/dodo-theme_*_all.deb
+		art "$a" dodo-session-all "$work"/pkgs/dodo-session_*.deb
+		art "$a" dodo-theme-all "$work"/pkgs/dodo-theme_*.deb
+		art "$a" dodobian-archive-keyring-all "$work/kr/$set.deb" "$work"/kr/*.dsc "$work"/kr/*.tar.xz
+		mv "$a/dodobian-archive-keyring-all/$set.deb" "$a/dodobian-archive-keyring-all/dodobian-archive-keyring_0.1.0_all.deb"
+	done
+
+	# gh: answers from STUB_* only. rsync: logs every call, then does the real thing.
+	mkdir -p "$work/bin"
+	cat >"$work/bin/gh" <<-'EOF'
+	#!/bin/sh
+	case "$1 $2" in
+	"run list") echo "$STUB_RUN" ;;
+	"api "*) echo "$STUB_INFO" ;;
+	"run download") shift 2; while [ $# -gt 0 ]; do [ "$1" = -D ] && { mkdir -p "$2"; cp -r "$STUB_ART"/. "$2"/; }; shift; done ;;
+	*) echo "gh stub: $*" >&2; exit 1 ;;
+	esac
+	EOF
+	printf '#!/bin/sh\necho "$*" >>"%s/rsync.log"\nexec %s "$@"\n' "$work" "$real_rsync" >"$work/bin/rsync"
+	chmod +x "$work/bin/gh" "$work/bin/rsync"
+	export PATH=$work/bin:$PATH
+
+	# Upload targets: one empty, one that already holds a release, one that cannot be reached.
+	conf() { mkdir -p "$work/cfg-$1/dodobian"; printf "upload_to='%s'\nupload_ssh='%s'\n" "$2" "$3" >"$work/cfg-$1/dodobian/release.conf"; }
+	mkdir -p "$work/t-held/dists/$suite"; echo "Origin: Dodobian" >"$work/t-held/dists/$suite/Release"
+	conf held "$work/t-held/" ssh
+	conf down "nobody@127.0.0.1:apt/" "ssh -p 1 -o ConnectTimeout=3 -o BatchMode=yes"
+}
+
+# A release.sh run in its own state, with a given target: rel <state> <target conf> <args...>
+rel() { local st=$1 cf=$2; shift 2; env DODOBIAN_ROOT="$root" DODOBIAN_APTLY_ROOT="$work/st-$st" XDG_CONFIG_HOME="$work/cfg-$cf" sh "$RELEASE" "$@"; }
+run_as() { # <artifact set> <run> <repo event branch sha conclusion name>
+	export STUB_ART=$work/art-$1 STUB_RUN=$2 STUB_INFO=$3; }
+fresh_target() { rm -rf "$work/t-$1"; mkdir -p "$work/t-$1"; mkdir -p "$work/cfg-$1/dodobian"
+	printf "upload_to='%s/'\nupload_ssh=ssh\n" "$work/t-$1" >"$work/cfg-$1/dodobian/release.conf"; }
+
+# ---------------------------------------------------------------- cases
+
+case_fetch() {
+	step "fetch: only this repository's push, schedule or manual runs on main's history"
+	local repo=dodobian/dodobian
+	run_as good 1 "$repo push main $main success packages"
+	expect "run of origin/main" pass "CI run 1" "" rel f held fetch &&
+		{ set -- "$root"/build/apt/incoming/*dbgsym*; [ -e "$1" ] && bad "debug package taken" || ok "debug package left out"
+		  set -- "$root"/build/apt/incoming/dodo-theme_*_all.deb; [ $# = 1 ] && [ -e "$1" ] && ok "all-architecture package taken once" || bad "all-architecture package taken $# times"; }
+	run_as good 2 "someone/fork push main $main success packages"
+	expect "fork run refused" fail "not $repo" "" rel f held fetch 2
+	run_as good 3 "$repo pull_request main $main success packages"
+	expect "pull request run refused" fail "pull_request run" "" rel f held fetch 3
+	run_as good 4 "$repo push main $older success packages"
+	expect "older main commit by run id" pass "CI run 4" "" rel f held fetch 4
+	run_as good 5 "$repo push main 0123456789abcdef0123456789abcdef01234567 success packages"
+	expect "commit outside main's history refused" fail "not in the history" "" rel f held fetch 5
+	run_as good 6 "$repo push main $main failure packages"
+	expect "red run refused" fail "failure" "" rel f held fetch 6
+}
+
+case_build_guards() {
+	step "build: an empty state publishes only where the target holds nothing"
+	run_as lying 1 "dodobian/dodobian push main $main success packages"
+	rel f held fetch >/dev/null 2>&1
+	fresh_target lie
+	expect "keyring carrying another key refused" fail "another key" "" rel lie lie build
+	run_as good 1 "dodobian/dodobian push main $main success packages"
+	rel f held fetch >/dev/null 2>&1
+	expect "empty state, target holds a release: refused" fail "holds a release" "" rel e1 held build
+	expect "empty state, target unreachable: refused" fail "cannot ask" "" rel e2 down build
+}
+
+case_release() {
+	step "build, sign, check, upload into an empty target"
+	run_as good 1 "dodobian/dodobian push main $main success packages"
+	rel f held fetch >/dev/null 2>&1
+	fresh_target a
+	expect "build on an empty state, empty target" pass "next: apt/release.sh sign" "" rel a a build || return 1
+	expect "sign" pass "signed with" "" rel a a sign || return 1
+	expect "check" pass "checked; next" "" rel a a check || return 1
+	expect "upload refused when the target cannot be asked" fail "cannot ask" "yes" rel a down upload
+	expect "upload answered no sends nothing" fail "not uploaded" "no" rel a a upload
+	[ -z "$(ls -A "$work/t-a")" ] && ok "target still empty after no" || bad "files sent after no"
+	: >"$work/rsync.log"
+	expect "first upload" pass "uploaded" "yes" rel a a upload || return 1
+	# Order: files, then indexes without the Release files, then the Release files, then deletions.
+	awk '/--list-only/ { next } { n++ }
+		n && /\/pool\/ /                                   { p = n }
+		n && /--exclude=\/'"$suite"'\/InRelease/ && /\/dists\/ / { d = n }
+		n && /\/dists\/'"$suite"'\/InRelease/ && !/--exclude/ { r = n }
+		n && /--delete/                                     { x = n }
+		END { exit !(p && d && r && x && p < d && d < r && r < x) }' "$work/rsync.log" &&
+		ok "upload order: pool, indexes, Release, deletions" || bad "upload order: $(tr '\n' '|' <"$work/rsync.log")"
+	diff -r --no-dereference "$work/st-a/public" "$work/t-a" 2>&1 | grep -v -e '^Only in .*by-hash' >/dev/null &&
+		bad "target differs from the checked tree" || ok "target equals the checked tree"
+	expect "second upload of the same tree passes the guard" pass "still in the tree" "yes" rel a a upload
+	printf '\nPackage: ghost\nVersion: 1\nArchitecture: arm64\n' >>"$work/t-a/dists/$suite/main/binary-arm64/Packages"
+	expect "target publishing what the tree lacks: refused" fail "lacks what" "yes" rel a a upload
+	grep -q ghost "$work/t-a/dists/$suite/main/binary-arm64/Packages" && ok "target untouched after refusal" || bad "target changed after refusal"
+	step "a new build drops the old signature and check before anything else"
+	expect "rebuild" pass "nothing new" "" rel a a build
+	expect "upload after an unsigned rebuild refused" fail "not checked" "yes" rel a a upload
+}
+
+case_pin() { # <keyring deb> : a release whose keyring is that package must pass check
+	step "check with keyring $1"
+	run_as good 1 "dodobian/dodobian push main $main success packages"
+	rel f held fetch >/dev/null 2>&1
+	cp "$work/kr/$1" "$root/build/apt/incoming/dodobian-archive-keyring_0.1.0_all.deb"
+	fresh_target "p$1"
+	rel "p$1" "p$1" build >/dev/null 2>&1 && rel "p$1" "p$1" sign >/dev/null 2>&1 &&
+		expect "check passes with $1" pass "pin holds -o APT::Default-Release" "" rel "p$1" "p$1" check
+}
+
+case_keygen() {
+	step "keygen"
+	kg=$work/kg-main
+	[ "$(gpg --with-colons -K 2>/dev/null | awk -F: '$1 == "sec" { print $15; exit }')" = '#' ] &&
+		ok "only the subkey stays in the keyring" || bad "primary secret still in the keyring"
+	expect "second run refused" fail "already exists" "" env GNUPGHOME="$kg/gnupg" sh "$KEYGEN" "$work/kg-again"
+	# Ctrl-C after the key exists: the gpg stand-in holds at the subkey step.
+	local sh
+	for sh in bash dash; do
+		k=$work/kc-$sh; rm -rf "$k"; mkdir -p "$k/apt" "$k/gnupg" "$k/bin"; chmod 700 "$k/gnupg"
+		cp "$KEYGEN" "$k/apt/keygen.sh"
+		printf 'pinentry-mode loopback\npassphrase test\nbatch\n' >"$k/gnupg/gpg.conf"
+		printf '#!/bin/sh\ncase "$*" in *--quick-add-key*) sleep 60 ;; esac\nexec /usr/bin/gpg "$@"\n' >"$k/bin/gpg"
+		chmod +x "$k/bin/gpg"
+		# A terminal (-t) so the background job takes Ctrl-C as it would at a prompt.
+		docker run --rm -t -v "$k:/k" "$image" sh -c '
+			apt-get update -qq >/dev/null && apt-get install -y -qq gnupg >/dev/null 2>&1
+			chown -R root /k/gnupg; export GNUPGHOME=/k/gnupg; set -m
+			PATH=/k/bin:$PATH '"$sh"' /k/apt/keygen.sh /k/out 2>/k/err & p=$!
+			while ! gpg --list-keys "=Dodobian Archive Signing Key" >/dev/null 2>&1; do sleep 0.2; done
+			sleep 1; kill -INT -$p; wait $p; echo "exit $?" >>/k/err; chown -R '"$(id -u):$(id -g)"' /k' >/dev/null 2>&1
+		if grep -q 'To start over' "$k/err" && grep -q 'exit 130' "$k/err"; then ok "Ctrl-C under $sh says how to start over"
+		else bad "Ctrl-C under $sh: $(tail -n 2 "$k/err" 2>/dev/null | tr '\n' ' ')"; fi
+	done
+}
+
+# ---------------------------------------------------------------- run
+
+RELEASE=${APT_TEST_RELEASE:-$root/apt/release.sh}
+KEYGEN=${APT_TEST_KEYGEN:-$root/apt/keygen.sh}
+fixtures
+if [ $# -eq 0 ]; then set -- fetch build_guards release pin keygen; fi
+for c in "$@"; do
+	case $c in
+	pin) case_pin good.deb ;;
+	fetch | build_guards | release | keygen) "case_$c" ;;
+	*) say "no such case: $c"; exit 2 ;;
+	esac
+done
+rm -rf "$root/build/apt"
+say "== $failures failed"
+[ "$failures" = 0 ]
