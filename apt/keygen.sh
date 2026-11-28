@@ -32,18 +32,21 @@ pub=$repo/packages/dodobian-archive-keyring/keyrings/dodobian-archive-keyring.as
 
 umask 077
 mkdir -p "$out"
-fpr=
+finished=
 # Stopped before anything was written (pinentry cancelled): leave no empty directory behind.
-# Stopped after the key was made: say how to start over, since a rerun refuses an existing key.
+# Stopped after the key was made, by an error or by Ctrl-C: say how to start over, since a rerun
+# refuses an existing key. Asked of the keyring, not of $?, which is 0 after a signal in some shells.
 stopped() {
-	rc=$?
 	rmdir "$out" 2>/dev/null || true
-	if [ "$rc" != 0 ] && [ -n "$fpr" ]; then
-		echo "stopped halfway; the key $fpr may still hold its primary secret. To start over:" >&2
-		echo "  gpg --delete-secret-and-public-key $fpr; rm -r $out; rm -f $pub" >&2
-	fi
+	[ -z "$finished" ] || return 0
+	made=$(gpg --with-colons --list-keys "=$uid" 2>/dev/null | awk -F: '/^fpr/ { print $10; exit }')
+	[ -n "$made" ] || return 0
+	echo "stopped halfway; the key $made may still hold its primary secret. To start over:" >&2
+	echo "  gpg --delete-secret-and-public-key $made; rm -rf $out; rm -f $pub" >&2
 }
 trap stopped EXIT
+# dash runs no EXIT trap when killed by a signal: turn the signal into an exit.
+trap 'exit 130' INT TERM HUP
 
 gpg --quick-generate-key "$uid" ed25519 cert never
 fpr=$(gpg --with-colons --list-keys "=$uid" | awk -F: '/^fpr/ { print $10; exit }')
@@ -62,6 +65,7 @@ gpg --import "$out/subkey-secret.asc"
 
 primary=$(gpg --with-colons --list-secret-keys "$fpr" | awk -F: '$1 == "sec" { print $15 }')
 [ "$primary" = '#' ] || { echo "the primary secret is still in the keyring; check gpg -K" >&2; exit 1; }
+finished=1
 
 echo
 gpg --list-secret-keys --keyid-format long "$fpr"

@@ -19,12 +19,17 @@ Debian release they are built against, because our binaries link against that re
 The package `dodobian-archive-keyring` installs the key in `/usr/share/keyrings`, the source and a
 pin. The source and the pin are symlinks from `/etc/apt` to `/usr/share/dodobian-archive-keyring`,
 not conffiles: they change with the package and leave with it on remove, together with the key.
+Configuration ships as packages here, so a local edit of either file does not survive the next
+upgrade of `dodobian-archive-keyring`.
 
 The pin (`Pin: origin apt.dodobian.org`, priority 995) keeps our packages ahead of Debian's: some of
 them are Debian packages rebuilt with our patches (`+dodobian<N>`), and a new Debian revision would
 otherwise replace them on upgrade. 995 is above the 990 that `APT::Default-Release` gives, and below
-1000, so nothing installed is ever downgraded. The price: a Debian security update to a package we
-rebuild waits until we rebuild it on top of that update.
+1000, so nothing installed is ever downgraded. The prices: a Debian security update to a package we
+rebuild waits until we rebuild it on top of that update; and `apt install -t <release>` no longer
+picks Debian's build of a package we also ship, so name it explicitly (`apt install labwc/unstable`
+or `labwc=<version>`). The pin names the host, so a mirror or a proxy that rewrites the URL is not
+covered: a mirror will need its own pin line when there is one.
 
 ## The key
 
@@ -46,19 +51,21 @@ apt/release.sh check      # a clean container installs from the signed tree with
 apt/release.sh upload     # rsync to the server: files, indexes, Release, then deletions
 ```
 
-- `fetch` takes only a push, schedule or manual run of this repository on the commit `origin/main`
-  points at; a pull request from a fork never qualifies, whatever its branch is called.
+- `fetch` takes only a push, schedule or manual run of this repository: by default the green run of
+  the commit `origin/main` points at; a run named by hand may build an older commit of main, never one
+  outside its history. A pull request from a fork never qualifies, whatever its branch is called.
 - `build` adds only what the archive does not have yet: a version already published is never
   replaced, a change ships as a new version. A keyring package must carry exactly the archive key.
 - `check` serves the tree as `apt.dodobian.org` over local http in a clean `debian:forky`, so the real
   source and pin are tested: `apt update` of the amd64, arm64 and source indexes with our key only,
   install, every installed package of ours comes from the archive, the pin beats a higher Debian
   version with and without `APT::Default-Release`, and removing the keyring leaves apt clean.
-- `upload` refuses a tree that is not the one `check` passed, and asks before it sends.
+- `upload` refuses a tree that is not the one `check` passed, or one that lacks anything the server
+  publishes now (it asks the server first and refuses when it cannot), and asks before it sends.
 
 aptly runs in the same pinned `debian:forky` image as `packages/build.sh`. Its database and snapshots
 are the archive's state and live outside the repository, in `~/.local/share/dodobian/aptly`, on the
-machine that publishes. `build` refuses to publish from a machine without that state while the server
-has a release: an empty state would drop every package published before. The upload target is read
-from `~/.config/dodobian/release.conf` (`upload_to=`, `upload_ssh=`), which is not part of this
-repository.
+machine that publishes. `build` starts from an empty state only when the server answers 404 for the
+Release: an empty state would drop every package published before, and no answer is not a 404. The
+upload target is read from `~/.config/dodobian/release.conf` (`upload_to=`, `upload_ssh=`), which is
+not part of this repository.

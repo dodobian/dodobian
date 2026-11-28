@@ -8,7 +8,7 @@
 #
 # Usage: apt/release.sh <step>, the steps in this order:
 #   fetch [run-id]  packages of the green CI run for the commit origin/main points at (or of run-id,
-#                   which must be a push, schedule or manual run of this repository on that commit)
+#                   a push, schedule or manual run of this repository on a commit in main's history)
 #   build           add what is new to the aptly repo, snapshot it, publish the snapshot unsigned
 #   sign            sign the Release file (InRelease, Release.gpg) with the archive subkey
 #   check           in a clean debian:forky container, served as apt.dodobian.org over local http:
@@ -21,8 +21,9 @@
 # build of the same version (the weekly CI rebuild) never replaces a published file.
 # State: aptly's database, its snapshots and the published tree live in $DODOBIAN_APTLY_ROOT
 # (default ~/.local/share/dodobian/aptly), outside the repository. That state is the archive: a
-# machine without it must not publish, so build refuses when the server has a release and the
-# local state is empty.
+# machine without it must not publish: build goes on with an empty state only when the server
+# answers that it has no release (404), and upload refuses to send a tree that lacks anything the
+# server publishes now (or when it cannot ask the server).
 # Needs docker, git, curl; gh for fetch, gpg for sign, rsync and ssh for upload. Installs nothing
 # on the host. Upload reads its target from ~/.config/dodobian/release.conf (see below).
 set -eu
@@ -30,7 +31,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 repo=dodobian/dodobian
 suite=forky-testing
-site=https://apt.dodobian.org
+site=${DODOBIAN_ARCHIVE_URL:-https://apt.dodobian.org}
 key=${DODOBIAN_ARCHIVE_KEY:-$root/packages/dodobian-archive-keyring/keyrings/dodobian-archive-keyring.asc}
 state=${DODOBIAN_APTLY_ROOT:-${XDG_DATA_HOME:-$HOME/.local/share}/dodobian/aptly}
 public=$state/public
@@ -77,7 +78,11 @@ fetch() {
 	set -- $info
 	[ "$1" = "$repo" ] || die "run $run was built in $1, not $repo"
 	case $2 in push | schedule | workflow_dispatch) ;; *) die "run $run is a $2 run" ;; esac
-	[ "$3" = main ] && [ "$4" = "$sha" ] || die "run $run built $3 at $4, not origin/main at $sha"
+	[ "$3" = main ] || die "run $run built $3, not main"
+	# The newest green run is on origin/main itself; a run named by hand may be an older main commit
+	# (when the newest one is red or still building), but never one outside main's history.
+	git -C "$root" merge-base --is-ancestor "$4" "$sha" 2>/dev/null ||
+		die "run $run built $4, which is not in the history of origin/main ($sha)"
 	[ "$5" = success ] && [ "$6" = packages ] || die "run $run is $6, $5"
 	rm -rf "$root/build/apt/ci" "$incoming" && mkdir -p "$incoming"
 	gh run download "$run" -R "$repo" -D "$root/build/apt/ci" ||
@@ -86,15 +91,19 @@ fetch() {
 		a=$(basename "$d")
 		take "$d" "${a##*-}"
 	done
-	echo "CI run $run, $sha:"; ls "$incoming"
+	echo "CI run $run, $4:"; ls "$incoming"
 }
 
 build() {
 	ls "$incoming"/*.deb >/dev/null 2>&1 || die "nothing in build/apt/incoming: run fetch first"
 	# First of all: a build that stops halfway must not leave an old signature or check standing.
 	rm -f "$public/dists/$suite/InRelease" "$public/dists/$suite/Release.gpg" "$state/checked"
-	if [ ! -f "$state/db/CURRENT" ] && curl -fsI "$site/dists/$suite/Release" >/dev/null 2>&1; then
-		die "$site has a release but $state is empty: publish from the machine that holds the archive state"
+	if [ ! -f "$state/db/CURRENT" ]; then
+		# An empty state may start an archive only where the server says there is none: no network,
+		# a timeout or a 5xx must not read as "no release", or upload would wipe what is published.
+		code=$(curl -s -o /dev/null -w '%{http_code}' "$site/dists/$suite/Release" || true)
+		[ "$code" = 404 ] ||
+			die "$state is empty and $site answered ${code:-nothing} (not 404) for the Release: publish from the machine that holds the archive state"
 	fi
 	if ! docker image inspect "$tool" >/dev/null 2>&1; then
 		printf 'FROM %s\nRUN apt-get update -qq && apt-get install -y -qq --no-install-recommends aptly >/dev/null && rm -rf /var/lib/apt/lists/*\n' \
@@ -182,8 +191,9 @@ check() {
 		# The shipped source, over http instead of https (no certificate here) and with deb-src, so the
 		# arm64 and source indexes are fetched and checked against InRelease too.
 		src=/etc/apt/sources.list.d/dodobian.sources
-		sed "s|^URIs: https://|URIs: http://|; s|^Types: deb$|Types: deb deb-src|" "$src" >/tmp/s
-		rm "$src" && mv /tmp/s "$src"
+		# Edited through the link, so apt reads the shipped symlink and remove takes the link away.
+		sed -i --follow-symlinks "s|^URIs: https://|URIs: http://|; s|^Types: deb$|Types: deb deb-src|" "$src"
+		[ -L "$src" ] || { echo "$src is not the shipped symlink"; exit 1; }
 		echo "--- apt update with the archive key from the keyring package"
 		apt-get update --error-on=any 2>&1 | grep -e apt.dodobian.org -e "^[EW]:" || true
 		apt-get update -qq --error-on=any
@@ -216,8 +226,9 @@ check() {
 		rm /etc/apt/sources.list.d/fake-debian.list
 		echo "--- remove the keyring package: its source and pin go with it, apt update stays clean"
 		apt-get remove -y -qq dodobian-archive-keyring >/dev/null
-		[ ! -e /etc/apt/sources.list.d/dodobian.sources ] && [ ! -e /etc/apt/preferences.d/dodobian.pref ] ||
-			{ echo "source or pin left after remove"; exit 1; }
+		for f in /etc/apt/sources.list.d/dodobian.sources /etc/apt/preferences.d/dodobian.pref; do
+			[ ! -e "$f" ] && [ ! -L "$f" ] || { echo "$f left after remove"; exit 1; }
+		done
 		apt-get update -qq --error-on=any
 		echo "removed cleanly"
 	'
@@ -225,10 +236,33 @@ check() {
 	echo "checked; next: apt/release.sh upload"
 }
 
+# Everything the server publishes now must still be in the tree we send: the indexes we upload
+# replace the server's, so a package missing here would vanish for every user. Refuses when the
+# server cannot be asked; a first upload is the one case where the server has no Release (404).
+published_kept() {
+	code=$(curl -s -o /dev/null -w '%{http_code}' "$site/dists/$suite/Release" || true)
+	case $code in
+	404) echo "the server has no release yet: first upload"; return 0 ;;
+	200) ;;
+	*) die "cannot ask $site whether a release is there (answered ${code:-nothing}): not uploading" ;;
+	esac
+	tmp=$(mktemp -d) && trap 'rm -rf "$tmp"' EXIT
+	for idx in main/binary-amd64/Packages main/binary-arm64/Packages main/source/Sources; do
+		curl -fsS -o "$tmp/server" "$site/dists/$suite/$idx" || die "cannot fetch $idx from $site: not uploading"
+		pairs() { awk '/^Package: /{ p = $2 } /^Version: /{ print p, $2 }' "$1" | sort -u; }
+		pairs "$tmp/server" >"$tmp/s"
+		pairs "$public/dists/$suite/$idx" >"$tmp/l"
+		gone=$(comm -23 "$tmp/s" "$tmp/l")
+		[ -z "$gone" ] || die "$idx here lacks what $site publishes now: $(echo "$gone" | tr '\n' ';')"
+	done
+	echo "everything $site publishes now is still in the tree"
+}
+
 upload() {
 	if ! { [ -f "$state/checked" ] && sha256sum -c --status "$state/checked"; }; then
 		die "the signed tree is not checked: run check first"
 	fi
+	published_kept
 	[ -f "$conf" ] || die "no $conf: it names the upload target (upload_to=, upload_ssh=)"
 	upload_to='' upload_ssh=''
 	# shellcheck source=/dev/null
