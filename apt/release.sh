@@ -1,0 +1,261 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 The Dodobian authors
+#
+# Release our packages to the Dodobian APT archive, https://apt.dodobian.org.
+# CI builds and tests the packages; signing and uploading happen here, on a machine that holds the
+# archive signing subkey (apt/keygen.sh). Neither CI nor the server ever sees the key.
+#
+# Usage: apt/release.sh <step>, the steps in this order:
+#   fetch [run-id]  packages of the green CI run for the commit origin/main points at (or of run-id,
+#                   which must be a push, schedule or manual run of this repository on that commit)
+#   build           add what is new to the aptly repo, snapshot it, publish the snapshot unsigned
+#   sign            sign the Release file (InRelease, Release.gpg) with the archive subkey
+#   check           in a clean debian:forky container, served as apt.dodobian.org over local http:
+#                   install the keyring package, apt update (amd64, arm64, sources) with that key only,
+#                   install our packages, prove the pin beats a higher Debian version, remove the keyring
+#   upload          rsync the checked tree to the server (asks first): files, then indexes, then Release
+#
+# Channel: suite forky-testing, component main; amd64, arm64 and source. Debug symbols stay out.
+# A package whose name, version and architecture are already in the archive is skipped: another
+# build of the same version (the weekly CI rebuild) never replaces a published file.
+# State: aptly's database, its snapshots and the published tree live in $DODOBIAN_APTLY_ROOT
+# (default ~/.local/share/dodobian/aptly), outside the repository. That state is the archive: a
+# machine without it must not publish, so build refuses when the server has a release and the
+# local state is empty.
+# Needs docker, git, curl; gh for fetch, gpg for sign, rsync and ssh for upload. Installs nothing
+# on the host. Upload reads its target from ~/.config/dodobian/release.conf (see below).
+set -eu
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+repo=dodobian/dodobian
+suite=forky-testing
+site=https://apt.dodobian.org
+key=${DODOBIAN_ARCHIVE_KEY:-$root/packages/dodobian-archive-keyring/keyrings/dodobian-archive-keyring.asc}
+state=${DODOBIAN_APTLY_ROOT:-${XDG_DATA_HOME:-$HOME/.local/share}/dodobian/aptly}
+public=$state/public
+incoming=$root/build/apt/incoming
+# The image packages/build.sh builds in, plus aptly.
+image=${DODOBIAN_BUILD_IMAGE:-debian:forky@sha256:f3671d5a279b1ae356c7318ce6cdb84c600c2063d708ee97d3cce607bebfb85a}
+tool=dodobian-aptly:$(printf %s "$image" | sha256sum | cut -c1-12)
+# Where upload sends the tree: not in this public repository. The file sets upload_to (an rsync
+# target, ending in the archive directory and a slash) and upload_ssh (the ssh command for -e).
+conf=${XDG_CONFIG_HOME:-$HOME/.config}/dodobian/release.conf
+
+die() { echo "$*" >&2; exit 1; }
+
+# Copy what one CI artifact holds into incoming/: binary packages without debug symbols, and the
+# source package from one architecture only (two builds of one source differ in their bytes).
+take() { # <dir> <arch of the build>
+	for f in "$1"/*.deb; do
+		[ -e "$f" ] || continue
+		case $f in *-dbgsym_*) continue ;; esac
+		case $2 in arm64) case $f in *_arm64.deb) ;; *) continue ;; esac ;; esac
+		cp "$f" "$incoming/"
+	done
+	[ "$2" != arm64 ] || return 0
+	for f in "$1"/*.dsc; do
+		[ -e "$f" ] || continue
+		cp "$f" "$incoming/"
+		sed -n '/^Files:/,/^[^ ]/{/^ /p}' "$f" | awk '{ print $3 }' | while read -r s; do
+			cp "$1/$s" "$incoming/"
+		done
+	done
+}
+
+fetch() {
+	git -C "$root" fetch -q origin main
+	sha=$(git -C "$root" rev-parse origin/main)
+	run=${1:-$(gh run list -R "$repo" --workflow packages.yml --commit "$sha" --status success \
+		--json databaseId,event -q '[.[] | select(.event == "push" or .event == "schedule"
+			or .event == "workflow_dispatch")][0].databaseId // empty')}
+	[ -n "$run" ] || die "no green packages run for origin/main ($sha) yet"
+	# Only what this repository built from main: a fork's pull request can be called main too.
+	info=$(gh api "repos/$repo/actions/runs/$run" \
+		-q '[.head_repository.full_name, .event, .head_branch, .head_sha, .conclusion, .name] | join(" ")')
+	# shellcheck disable=SC2086 # six words, split on purpose
+	set -- $info
+	[ "$1" = "$repo" ] || die "run $run was built in $1, not $repo"
+	case $2 in push | schedule | workflow_dispatch) ;; *) die "run $run is a $2 run" ;; esac
+	[ "$3" = main ] && [ "$4" = "$sha" ] || die "run $run built $3 at $4, not origin/main at $sha"
+	[ "$5" = success ] && [ "$6" = packages ] || die "run $run is $6, $5"
+	rm -rf "$root/build/apt/ci" "$incoming" && mkdir -p "$incoming"
+	gh run download "$run" -R "$repo" -D "$root/build/apt/ci" ||
+		die "no artifacts for run $run: they expire after 14 days; rerun it (gh run rerun $run -R $repo)"
+	for d in "$root/build/apt/ci"/*/; do
+		a=$(basename "$d")
+		take "$d" "${a##*-}"
+	done
+	echo "CI run $run, $sha:"; ls "$incoming"
+}
+
+build() {
+	ls "$incoming"/*.deb >/dev/null 2>&1 || die "nothing in build/apt/incoming: run fetch first"
+	# First of all: a build that stops halfway must not leave an old signature or check standing.
+	rm -f "$public/dists/$suite/InRelease" "$public/dists/$suite/Release.gpg" "$state/checked"
+	if [ ! -f "$state/db/CURRENT" ] && curl -fsI "$site/dists/$suite/Release" >/dev/null 2>&1; then
+		die "$site has a release but $state is empty: publish from the machine that holds the archive state"
+	fi
+	if ! docker image inspect "$tool" >/dev/null 2>&1; then
+		printf 'FROM %s\nRUN apt-get update -qq && apt-get install -y -qq --no-install-recommends aptly >/dev/null && rm -rf /var/lib/apt/lists/*\n' \
+			"$image" | docker build -q -t "$tool" - >/dev/null || die "could not build the aptly image $tool"
+	fi
+	mkdir -p "$state"
+	[ -f "$state/aptly.conf" ] ||
+		printf '{"rootDir": "/aptly", "architectures": ["amd64", "arm64"], "gpgDisableSign": true, "gpgDisableVerify": true}\n' \
+			>"$state/aptly.conf"
+	snap=$suite-$(date -u +%Y%m%dT%H%M%SZ)
+	docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e SUITE="$suite" -e SNAP="$snap" \
+		-v "$state:/aptly" -v "$incoming:/incoming:ro" -v "$key:/key.asc:ro" "$tool" sh -euc '
+		a() { aptly -config=/aptly/aptly.conf "$@"; }
+		a repo show "$SUITE" >/dev/null 2>&1 || a repo create -distribution="$SUITE" -component=main "$SUITE"
+		# Keys as name_version_arch, sources as name_version_source (-format would print the .dsc architecture).
+		have=$(a repo search "$SUITE" 2>/dev/null || true)
+		mkdir /tmp/add && cd /incoming
+		skip() { if printf "%s\n" "$have" | grep -qxF "$1"; then echo "already published: $1"; else return 1; fi; }
+		for f in *.deb; do
+			k=$(dpkg-deb -f "$f" Package)_$(dpkg-deb -f "$f" Version)_$(dpkg-deb -f "$f" Architecture)
+			skip "$k" || cp "$f" /tmp/add/
+		done
+		for f in *.dsc; do
+			[ -e "$f" ] || continue
+			k=$(sed -n "s/^Source: //p" "$f")_$(sed -n "s/^Version: //p" "$f")_source
+			skip "$k" && continue
+			cp "$f" /tmp/add/
+			sed -n "/^Files:/,/^[^ ]/{/^ /p}" "$f" | awk "{ print \$3 }" | while read -r s; do cp "$s" /tmp/add/; done
+		done
+		# A keyring package must carry exactly the key this release is signed with.
+		for f in /tmp/add/dodobian-archive-keyring_*.deb; do
+			[ -e "$f" ] || continue
+			rm -rf /tmp/kr && dpkg-deb -x "$f" /tmp/kr
+			cmp -s /tmp/kr/usr/share/keyrings/dodobian-archive-keyring.asc /key.asc ||
+				{ echo "$(basename "$f") carries another key than the archive key" >&2; exit 1; }
+		done
+		if [ -n "$(ls /tmp/add)" ]; then a repo add "$SUITE" /tmp/add; else echo "nothing new"; fi
+		a snapshot create "$SNAP" from repo "$SUITE" >/dev/null
+		if a publish list -raw | grep -qx ". $SUITE"; then
+			a publish switch -skip-signing "$SUITE" "$SNAP" >/dev/null
+		else
+			a publish snapshot -skip-signing -distribution="$SUITE" -component=main \
+				-architectures=amd64,arm64,source -origin=Dodobian -label=Dodobian -acquire-by-hash \
+				"$SNAP" >/dev/null
+		fi
+		echo "published snapshot $SNAP:"
+		a snapshot show -with-packages "$SNAP" | sed -n "/^Packages:/,\$p"
+	'
+	cp "$key" "$public/dodobian-archive-keyring.asc"
+	cat >"$public/README" <<-'EOF'
+	Dodobian APT archive. https://github.com/dodobian/dodobian
+
+	Channel: forky-testing (Debian forky), component main, amd64 and arm64. Packages are being
+	tested; nothing here is ready for daily use yet.
+
+	The archive is signed with the key in dodobian-archive-keyring.asc. The package
+	dodobian-archive-keyring installs that key, the APT source and the pin.
+	EOF
+	echo "next: apt/release.sh sign"
+}
+
+sign() {
+	rel=$public/dists/$suite/Release
+	[ -f "$rel" ] || die "nothing published: run build first"
+	fpr=$(gpg --show-keys --with-colons "$key" | awk -F: '/^fpr/ { print $10; exit }')
+	[ -n "$fpr" ] || die "no archive key in $key: run apt/keygen.sh"
+	gpg --yes --local-user "$fpr" --digest-algo SHA512 --clearsign -o "${rel%Release}InRelease" "$rel"
+	gpg --yes --local-user "$fpr" --digest-algo SHA512 --armor --detach-sign -o "$rel.gpg" "$rel"
+	rm -f "$state/checked"
+	echo "signed with $fpr; next: apt/release.sh check"
+}
+
+check() {
+	[ -f "$public/dists/$suite/InRelease" ] || die "not signed: run sign first"
+	docker run --rm -v "$public:/repo:ro" -e SUITE="$suite" "$image" sh -euc '
+		export DEBIAN_FRONTEND=noninteractive
+		apt-get update -qq
+		apt-get install -y -qq --no-install-recommends busybox apt-utils >/dev/null
+		# The archive under its own name, so the pin (Pin: origin apt.dodobian.org) is the one users get.
+		echo "127.0.0.1 apt.dodobian.org" >>/etc/hosts
+		busybox httpd -p 127.0.0.1:80 -h /repo
+		dpkg --add-architecture arm64
+		kr=$(ls /repo/pool/main/d/dodobian-archive-keyring/*.deb | sort -V | tail -n1)
+		dpkg -i "$kr" >/dev/null
+		# The shipped source, over http instead of https (no certificate here) and with deb-src, so the
+		# arm64 and source indexes are fetched and checked against InRelease too.
+		src=/etc/apt/sources.list.d/dodobian.sources
+		sed "s|^URIs: https://|URIs: http://|; s|^Types: deb$|Types: deb deb-src|" "$src" >/tmp/s
+		rm "$src" && mv /tmp/s "$src"
+		echo "--- apt update with the archive key from the keyring package"
+		apt-get update --error-on=any 2>&1 | grep -e apt.dodobian.org -e "^[EW]:" || true
+		apt-get update -qq --error-on=any
+		pk=/repo/dists/$SUITE/main/binary-$(dpkg --print-architecture)/Packages
+		awk "/^Package: /{ p = \$2 } /^Version: /{ print p, \$2 }" "$pk" | sort -u >/tmp/ours
+		echo "--- install"
+		apt-get install -y -qq --no-install-recommends dodo-session dodo-theme >/dev/null
+		bad=0
+		for p in $(cut -d" " -f1 /tmp/ours | sort -u); do
+			v=$(dpkg-query -W -f="\${Version}" "$p" 2>/dev/null) || continue
+			if grep -qxF "$p $v" /tmp/ours; then echo "ours $p $v"; else echo "NOT OURS: $p $v"; bad=1; fi
+		done
+		[ "$bad" = 0 ]
+		echo "--- pin: a higher Debian labwc must not win, with or without APT::Default-Release"
+		ourv=$(dpkg-query -W -f="\${Version}" labwc)
+		mkdir -p /tmp/deb/labwc/DEBIAN /tmp/fake && cd /tmp/fake
+		printf "Package: labwc\nVersion: 99:1-1\nArchitecture: %s\nMaintainer: test <t@t>\nDescription: higher Debian version\n" \
+			"$(dpkg --print-architecture)" >/tmp/deb/labwc/DEBIAN/control
+		dpkg-deb -b /tmp/deb/labwc labwc.deb >/dev/null
+		apt-ftparchive packages . >Packages
+		apt-ftparchive -o APT::FTPArchive::Release::Origin=Debian -o APT::FTPArchive::Release::Suite=forky \
+			-o APT::FTPArchive::Release::Codename=forky release . >Release
+		echo "deb [trusted=yes] file:/tmp/fake ./" >/etc/apt/sources.list.d/fake-debian.list
+		apt-get update -qq
+		for opt in "" "-o APT::Default-Release=forky"; do
+			c=$(apt-cache $opt policy labwc | sed -n "s/^  Candidate: //p")
+			[ "$c" = "$ourv" ] || { echo "pin lost ($opt): candidate $c"; apt-cache $opt policy labwc; exit 1; }
+			echo "pin holds ${opt:-(default)}: $c"
+		done
+		rm /etc/apt/sources.list.d/fake-debian.list
+		echo "--- remove the keyring package: its source and pin go with it, apt update stays clean"
+		apt-get remove -y -qq dodobian-archive-keyring >/dev/null
+		[ ! -e /etc/apt/sources.list.d/dodobian.sources ] && [ ! -e /etc/apt/preferences.d/dodobian.pref ] ||
+			{ echo "source or pin left after remove"; exit 1; }
+		apt-get update -qq --error-on=any
+		echo "removed cleanly"
+	'
+	sha256sum "$public/dists/$suite/InRelease" >"$state/checked"
+	echo "checked; next: apt/release.sh upload"
+}
+
+upload() {
+	if ! { [ -f "$state/checked" ] && sha256sum -c --status "$state/checked"; }; then
+		die "the signed tree is not checked: run check first"
+	fi
+	[ -f "$conf" ] || die "no $conf: it names the upload target (upload_to=, upload_ssh=)"
+	upload_to='' upload_ssh=''
+	# shellcheck source=/dev/null
+	. "$conf"
+	[ -n "$upload_to" ] && [ -n "$upload_ssh" ] || die "$conf must set upload_to and upload_ssh"
+	echo "upload $public/ to $upload_to ($site)?"
+	printf 'type yes: '
+	read -r answer
+	[ "$answer" = yes ] || die "not uploaded"
+	# aptly keeps its own symlinks in by-hash/ (absolute paths inside its container); clients use the
+	# hash-named files, which are regular files. Symlinks are left out on purpose, without a warning each.
+	r() { rsync -rt --info=nonreg0 --chmod=D755,F644 -e "$upload_ssh" "$@"; }
+	d=$public/dists/$suite
+	# A client updating in the middle must never get a Release naming a file that is not there yet:
+	# package files, then the indexes, then the signed Release last, and only then the deletions.
+	r "$public/pool/" "${upload_to}pool/"
+	r --exclude="/$suite/InRelease" --exclude="/$suite/Release" --exclude="/$suite/Release.gpg" \
+		"$public/dists/" "${upload_to}dists/"
+	r "$d/Release" "$d/Release.gpg" "$d/InRelease" "${upload_to}dists/$suite/"
+	r --delete "$public/" "$upload_to"
+	echo "uploaded"
+}
+
+step=${1:-}
+[ $# -eq 0 ] || shift
+case $step in
+fetch) fetch "$@" ;;
+build | sign | check | upload) "$step" ;;
+*) sed -n '9,17p' "$0" >&2; exit 2 ;;
+esac

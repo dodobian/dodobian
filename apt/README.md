@@ -1,0 +1,64 @@
+# apt
+
+The Dodobian APT archive, https://apt.dodobian.org: how its key is made and how packages get into it.
+
+CI builds and tests the packages (`.github/workflows/packages.yml`). Signing and uploading are done by
+hand on a machine that holds the archive signing subkey, so neither CI nor the server can sign.
+
+## Channels
+
+| Suite | Base | What |
+|---|---|---|
+| `forky-testing` | Debian forky | our packages while they are being tested |
+
+One component, `main`; architectures `amd64` and `arm64`, plus sources. Suites carry the name of the
+Debian release they are built against, because our binaries link against that release's libraries.
+
+## Using it
+
+The package `dodobian-archive-keyring` installs the key in `/usr/share/keyrings`, the source and a
+pin. The source and the pin are symlinks from `/etc/apt` to `/usr/share/dodobian-archive-keyring`,
+not conffiles: they change with the package and leave with it on remove, together with the key.
+
+The pin (`Pin: origin apt.dodobian.org`, priority 995) keeps our packages ahead of Debian's: some of
+them are Debian packages rebuilt with our patches (`+dodobian<N>`), and a new Debian revision would
+otherwise replace them on upgrade. 995 is above the 990 that `APT::Default-Release` gives, and below
+1000, so nothing installed is ever downgraded. The price: a Debian security update to a package we
+rebuild waits until we rebuild it on top of that update.
+
+## The key
+
+`keygen.sh`, run once by hand: an ed25519 primary key that can only certify, and an ed25519 signing
+subkey that expires after two years. The primary secret and the revocation certificate go to a password
+manager and leave the machine; only the subkey stays in the keyring. The public key is committed as
+`packages/dodobian-archive-keyring/keyrings/dodobian-archive-keyring.asc`.
+
+Renewing the subkey or replacing it needs the primary key back from the password manager, and a new
+`dodobian-archive-keyring` release before the old subkey expires.
+
+## A release
+
+```sh
+apt/release.sh fetch      # packages of the green CI run for origin/main
+apt/release.sh build      # aptly: add what is new, snapshot, publish unsigned
+apt/release.sh sign       # InRelease and Release.gpg, with the subkey
+apt/release.sh check      # a clean container installs from the signed tree with our key only
+apt/release.sh upload     # rsync to the server: files, indexes, Release, then deletions
+```
+
+- `fetch` takes only a push, schedule or manual run of this repository on the commit `origin/main`
+  points at; a pull request from a fork never qualifies, whatever its branch is called.
+- `build` adds only what the archive does not have yet: a version already published is never
+  replaced, a change ships as a new version. A keyring package must carry exactly the archive key.
+- `check` serves the tree as `apt.dodobian.org` over local http in a clean `debian:forky`, so the real
+  source and pin are tested: `apt update` of the amd64, arm64 and source indexes with our key only,
+  install, every installed package of ours comes from the archive, the pin beats a higher Debian
+  version with and without `APT::Default-Release`, and removing the keyring leaves apt clean.
+- `upload` refuses a tree that is not the one `check` passed, and asks before it sends.
+
+aptly runs in the same pinned `debian:forky` image as `packages/build.sh`. Its database and snapshots
+are the archive's state and live outside the repository, in `~/.local/share/dodobian/aptly`, on the
+machine that publishes. `build` refuses to publish from a machine without that state while the server
+has a release: an empty state would drop every package published before. The upload target is read
+from `~/.config/dodobian/release.conf` (`upload_to=`, `upload_ssh=`), which is not part of this
+repository.

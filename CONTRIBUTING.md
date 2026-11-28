@@ -11,6 +11,7 @@ later animations), and the brand. Everything lives in this one repository.
 | `brand/` | logo, palette, wallpapers and the generators that produce them |
 | `labwc/` | patches on top of upstream Labwc tags, one file per patch with a "why" header |
 | `packages/` | sources of our Debian packages |
+| `apt/` | the APT archive: creating its key and releasing packages to it |
 | `site/` | the website |
 | `docs/` | public documentation |
 | `.github/workflows/` | CI |
