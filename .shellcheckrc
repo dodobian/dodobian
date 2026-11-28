@@ -1,0 +1,4 @@
+# shellcheck settings for every script in the repository (tools/shellcheck-all.sh).
+# The session scripts source files that exist only on the target system (/usr/share/dodo-session,
+# /etc/default/keyboard), so shellcheck cannot open them while linting the repository.
+disable=SC1091

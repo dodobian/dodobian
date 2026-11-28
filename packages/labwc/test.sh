@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 The Dodobian authors
+# shellcheck shell=sh
 #
 # Test of our Labwc patches (labwc/patches/0001-0004). Run by packages/build.sh inside the
 # install-test container, after our labwc is installed.
@@ -129,6 +130,7 @@ if headless; then
 fi
 
 set +e # from here on, report as much as possible
+# shellcheck disable=SC2012 # a listing for a human to read, not parsed
 echo "headless run failed (exit $rc), screenshots: $(ls "$run/shots" | tr '\n' ' ')"
 echo "last lines of the labwc log:"
 tail -n 40 "$run/log"

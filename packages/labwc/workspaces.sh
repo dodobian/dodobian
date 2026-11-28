@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 The Dodobian authors
+# shellcheck shell=sh
 #
 # Test of patches 0004 (workspaces per output, dynamic workspaces) and 0005 (slide). Run by test.sh
 # after the SceneFX checks, with its environment (headless, software GLES2). Labwc runs thrice on two

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 The Dodobian authors
+# shellcheck shell=sh disable=SC2034 # the variables are read by the scripts that source this file
 #
 # Shared by the dodo-session scripts (sourced, not run).
 

@@ -1,3 +1,11 @@
+dodo-session (0.5.1) unstable; urgency=medium
+
+  * Mark the shell constructs that are meant as they are for shellcheck:
+    empty assignments, a variable set through eval, a list echoed on one line.
+    No change in behaviour.
+
+ -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Sat, 28 Nov 2026 19:00:00 +0400
+
 dodo-session (0.5.0) unstable; urgency=medium
 
   * Desktops are added and removed by the user, as on macOS, and stay while

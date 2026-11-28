@@ -40,7 +40,7 @@ fi
 # set XKB_DEFAULT_* already; labwc's environment files are read later and win over both.
 if [ -z "${XKB_DEFAULT_LAYOUT:-}" ] && [ -r /etc/default/keyboard ]; then
 	kb=$(
-		XKBMODEL= XKBLAYOUT= XKBVARIANT= XKBOPTIONS=
+		XKBMODEL='' XKBLAYOUT='' XKBVARIANT='' XKBOPTIONS=''
 		. /etc/default/keyboard
 		printf '%s\n%s\n%s\n%s\n' "$XKBMODEL" "$XKBLAYOUT" "$XKBVARIANT" "$XKBOPTIONS"
 	)

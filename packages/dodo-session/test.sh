@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 The Dodobian authors
+# shellcheck shell=sh
 #
 # Package test, run by packages/build.sh after install (as root, in a clean debian:forky container).
 # The whole session runs once, headless, with two outputs and a user session.conf:

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 The Dodobian authors
+# shellcheck shell=sh
 #
 # The container side of run.sh (see there): build probe.c, run the cases, look into the crashes.
 # Arguments: cases (default: all). The repository is at /src (read-only), results go to /out.
