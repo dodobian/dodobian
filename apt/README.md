@@ -60,12 +60,13 @@ apt/release.sh upload     # rsync to the server: files, indexes, Release, then d
   source and pin are tested: `apt update` of the amd64, arm64 and source indexes with our key only,
   install, every installed package of ours comes from the archive, the pin beats a higher Debian
   version with and without `APT::Default-Release`, and removing the keyring leaves apt clean.
-- `upload` refuses a tree that is not the one `check` passed, or one that lacks anything the server
-  publishes now (it asks the server first and refuses when it cannot), and asks before it sends.
+- `upload` refuses a tree that is not the one `check` passed, or one that lacks anything the target
+  publishes now (it asks the target first and refuses when it cannot), and asks before it sends.
 
 aptly runs in the same pinned `debian:forky` image as `packages/build.sh`. Its database and snapshots
 are the archive's state and live outside the repository, in `~/.local/share/dodobian/aptly`, on the
-machine that publishes. `build` starts from an empty state only when the server answers 404 for the
-Release: an empty state would drop every package published before, and no answer is not a 404. The
-upload target is read from `~/.config/dodobian/release.conf` (`upload_to=`, `upload_ssh=`), which is
-not part of this repository.
+machine that publishes. `build` starts from an empty state only when the upload target holds no
+Release: an empty state would drop every package published before. Both guards ask the target over
+the same rsync and ssh the upload uses, not the web server in front of it, and no answer is never
+read as "no release". The upload target is read from `~/.config/dodobian/release.conf`
+(`upload_to=`, `upload_ssh=`), which is not part of this repository.

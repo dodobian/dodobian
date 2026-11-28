@@ -21,17 +21,20 @@
 # build of the same version (the weekly CI rebuild) never replaces a published file.
 # State: aptly's database, its snapshots and the published tree live in $DODOBIAN_APTLY_ROOT
 # (default ~/.local/share/dodobian/aptly), outside the repository. That state is the archive: a
-# machine without it must not publish: build goes on with an empty state only when the server
-# answers that it has no release (404), and upload refuses to send a tree that lacks anything the
-# server publishes now (or when it cannot ask the server).
-# Needs docker, git, curl; gh for fetch, gpg for sign, rsync and ssh for upload. Installs nothing
-# on the host. Upload reads its target from ~/.config/dodobian/release.conf (see below).
+# machine without it must not publish. Both guards ask the upload target itself, over the same
+# rsync and ssh the upload uses, never the web server in front of it: build goes on with an empty
+# state only when the target has no Release, and upload refuses a tree that lacks anything the
+# target publishes now, or when the target cannot be asked.
+# Needs docker and git; gh for fetch, gpg for sign, rsync and ssh for upload. Installs nothing
+# on the host. build (on an empty state) and upload read the target from
+# ~/.config/dodobian/release.conf (see below).
 set -eu
 
-root=$(cd "$(dirname "$0")/.." && pwd)
+# DODOBIAN_ROOT lets apt/test.sh run a sabotaged copy of this script against this repository.
+root=${DODOBIAN_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 repo=dodobian/dodobian
 suite=forky-testing
-site=${DODOBIAN_ARCHIVE_URL:-https://apt.dodobian.org}
+site=https://apt.dodobian.org
 key=${DODOBIAN_ARCHIVE_KEY:-$root/packages/dodobian-archive-keyring/keyrings/dodobian-archive-keyring.asc}
 state=${DODOBIAN_APTLY_ROOT:-${XDG_DATA_HOME:-$HOME/.local/share}/dodobian/aptly}
 public=$state/public
@@ -44,6 +47,26 @@ tool=dodobian-aptly:$(printf %s "$image" | sha256sum | cut -c1-12)
 conf=${XDG_CONFIG_HOME:-$HOME/.config}/dodobian/release.conf
 
 die() { echo "$*" >&2; exit 1; }
+
+load_conf() {
+	[ -f "$conf" ] || die "no $conf: it names the upload target (upload_to=, upload_ssh=)"
+	upload_to='' upload_ssh=''
+	# shellcheck source=/dev/null
+	. "$conf"
+	[ -n "$upload_to" ] && [ -n "$upload_ssh" ] || die "$conf must set upload_to and upload_ssh"
+}
+
+# Does the upload target hold a Release? Sets on_target to yes or no; anything but a clear
+# "no such file" (an ssh failure, a refused path, a timeout) stops the release.
+target_release() {
+	# LC_ALL=C: "No such file or directory" is strerror text, translated under other locales.
+	err=$(LC_ALL=C rsync --list-only -e "$upload_ssh" "${upload_to}dists/$suite/Release" 2>&1 >/dev/null) && rc=0 || rc=$?
+	if [ "$rc" = 0 ]; then on_target=yes; return 0; fi
+	if [ "$rc" = 23 ] && printf '%s' "$err" | grep -q 'No such file or directory'; then
+		on_target=no; return 0
+	fi
+	die "cannot ask $upload_to whether a release is there (rsync $rc): $(printf '%s' "$err" | head -n2)"
+}
 
 # Copy what one CI artifact holds into incoming/: binary packages without debug symbols, and the
 # source package from one architecture only (two builds of one source differ in their bytes).
@@ -99,11 +122,12 @@ build() {
 	# First of all: a build that stops halfway must not leave an old signature or check standing.
 	rm -f "$public/dists/$suite/InRelease" "$public/dists/$suite/Release.gpg" "$state/checked"
 	if [ ! -f "$state/db/CURRENT" ]; then
-		# An empty state may start an archive only where the server says there is none: no network,
-		# a timeout or a 5xx must not read as "no release", or upload would wipe what is published.
-		code=$(curl -s -o /dev/null -w '%{http_code}' "$site/dists/$suite/Release" || true)
-		[ "$code" = 404 ] ||
-			die "$state is empty and $site answered ${code:-nothing} (not 404) for the Release: publish from the machine that holds the archive state"
+		# An empty state may start an archive only where the target has none: no answer must not
+		# read as "no release", or upload would wipe what is published.
+		load_conf
+		target_release
+		[ "$on_target" = no ] ||
+			die "$state is empty but $upload_to holds a release: publish from the machine that holds the archive state"
 	fi
 	if ! docker image inspect "$tool" >/dev/null 2>&1; then
 		printf 'FROM %s\nRUN apt-get update -qq && apt-get install -y -qq --no-install-recommends aptly >/dev/null && rm -rf /var/lib/apt/lists/*\n' \
@@ -236,38 +260,31 @@ check() {
 	echo "checked; next: apt/release.sh upload"
 }
 
-# Everything the server publishes now must still be in the tree we send: the indexes we upload
-# replace the server's, so a package missing here would vanish for every user. Refuses when the
-# server cannot be asked; a first upload is the one case where the server has no Release (404).
+# Everything the target publishes now must still be in the tree we send: the indexes we upload
+# replace the target's, so a package missing here would vanish for every user. A first upload is
+# the one case where the target has no Release.
 published_kept() {
-	code=$(curl -s -o /dev/null -w '%{http_code}' "$site/dists/$suite/Release" || true)
-	case $code in
-	404) echo "the server has no release yet: first upload"; return 0 ;;
-	200) ;;
-	*) die "cannot ask $site whether a release is there (answered ${code:-nothing}): not uploading" ;;
-	esac
+	target_release
+	if [ "$on_target" = no ]; then echo "$upload_to has no release yet: first upload"; return 0; fi
 	tmp=$(mktemp -d) && trap 'rm -rf "$tmp"' EXIT
 	for idx in main/binary-amd64/Packages main/binary-arm64/Packages main/source/Sources; do
-		curl -fsS -o "$tmp/server" "$site/dists/$suite/$idx" || die "cannot fetch $idx from $site: not uploading"
+		rsync -q -e "$upload_ssh" "${upload_to}dists/$suite/$idx" "$tmp/target" ||
+			die "cannot fetch $idx from $upload_to: not uploading"
 		pairs() { awk '/^Package: /{ p = $2 } /^Version: /{ print p, $2 }' "$1" | sort -u; }
-		pairs "$tmp/server" >"$tmp/s"
+		pairs "$tmp/target" >"$tmp/t"
 		pairs "$public/dists/$suite/$idx" >"$tmp/l"
-		gone=$(comm -23 "$tmp/s" "$tmp/l")
-		[ -z "$gone" ] || die "$idx here lacks what $site publishes now: $(echo "$gone" | tr '\n' ';')"
+		gone=$(comm -23 "$tmp/t" "$tmp/l")
+		[ -z "$gone" ] || die "$idx here lacks what $upload_to publishes now: $(echo "$gone" | tr '\n' ';')"
 	done
-	echo "everything $site publishes now is still in the tree"
+	echo "everything $upload_to publishes now is still in the tree"
 }
 
 upload() {
 	if ! { [ -f "$state/checked" ] && sha256sum -c --status "$state/checked"; }; then
 		die "the signed tree is not checked: run check first"
 	fi
+	load_conf
 	published_kept
-	[ -f "$conf" ] || die "no $conf: it names the upload target (upload_to=, upload_ssh=)"
-	upload_to='' upload_ssh=''
-	# shellcheck source=/dev/null
-	. "$conf"
-	[ -n "$upload_to" ] && [ -n "$upload_ssh" ] || die "$conf must set upload_to and upload_ssh"
 	echo "upload $public/ to $upload_to ($site)?"
 	printf 'type yes: '
 	read -r answer
