@@ -31,10 +31,33 @@
       "sel-border": { "color": "#8FC9C1",     "use": "border of a selected button" },
       "danger":     { "color": "flamboyant",  "use": "rare attention: toggled keybind indicator" },
       "shadow":     { "color": "jungle",      "use": "window shadows, always with alpha" }
+    },
+    "night": {
+      "term-bg":            { "color": "jungle",     "use": "terminal background, translucent" },
+      "term-fg":            { "color": "sand",       "use": "terminal text" },
+      "term-cursor":        { "color": "mango",      "use": "terminal cursor" },
+      "term-sel":           { "color": "deep-lagoon", "use": "terminal selection" },
+      "ansi-black":         { "color": "jungle",     "use": "terminal ANSI black" },
+      "ansi-red":           { "color": "flamboyant", "use": "terminal ANSI red" },
+      "ansi-green":         { "color": "#4CA874",    "use": "terminal ANSI green" },
+      "ansi-yellow":        { "color": "mango",      "use": "terminal ANSI yellow" },
+      "ansi-blue":          { "color": "#4A9FD8",    "use": "terminal ANSI blue" },
+      "ansi-magenta":       { "color": "#D0729F",    "use": "terminal ANSI magenta" },
+      "ansi-cyan":          { "color": "lagoon",     "use": "terminal ANSI cyan" },
+      "ansi-white":         { "color": "#D9D2BE",    "use": "terminal ANSI white" },
+      "ansi-bright-black":  { "color": "#3E5A4F",    "use": "terminal ANSI bright black" },
+      "ansi-bright-red":    { "color": "#FF7A5C",    "use": "terminal ANSI bright red" },
+      "ansi-bright-green":  { "color": "lime",       "use": "terminal ANSI bright green" },
+      "ansi-bright-yellow": { "color": "#FFD08A",    "use": "terminal ANSI bright yellow" },
+      "ansi-bright-blue":   { "color": "#7CC0EE",    "use": "terminal ANSI bright blue" },
+      "ansi-bright-magenta":{ "color": "#E9A0C6",    "use": "terminal ANSI bright magenta" },
+      "ansi-bright-cyan":   { "color": "#62DDD1",    "use": "terminal ANSI bright cyan" },
+      "ansi-bright-white":  { "color": "sand",       "use": "terminal ANSI bright white" }
     }
   },
   "targets": [
     { "template": "packages/dodo-theme/labwc/themerc.in",     "output": "packages/dodo-theme/labwc/themerc",     "variant": "light", "comment": "#" },
-    { "template": "packages/dodo-theme/waybar/style.css.in",  "output": "packages/dodo-theme/waybar/style.css",  "variant": "light", "comment": "/* */" }
+    { "template": "packages/dodo-theme/waybar/style.css.in",  "output": "packages/dodo-theme/waybar/style.css",  "variant": "light", "comment": "/* */" },
+    { "template": "packages/dodo-theme/xfce4-terminal/xfce4-terminal.xml.in", "output": "packages/dodo-theme/xfce4-terminal/xfce4-terminal.xml", "variant": "night", "comment": "<!--" }
   ]
 }

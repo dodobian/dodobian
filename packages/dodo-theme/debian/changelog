@@ -1,3 +1,14 @@
+dodo-theme (0.4.0) unstable; urgency=medium
+
+  * The Dodo look of xfce4-terminal, "Night lagoon": JetBrains Mono NL
+    Medium 11 on a translucent jungle background (darkness 0.88), sand
+    text, a mango cursor and an ANSI palette from the brand colours;
+    100x30, no menu bar or scroll bar, unlimited scrollback, and F10 left
+    to the program in the terminal (mc) instead of opening the menu. Shipped as xfconf defaults in
+    /usr/share/dodo/xdg, so a user's own settings win.
+
+ -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Sat, 28 Nov 2026 23:05:00 +0400
+
 dodo-theme (0.3.1) unstable; urgency=medium
 
   * Waybar style for the screenshot button of the panel (#custom-screenshot).
