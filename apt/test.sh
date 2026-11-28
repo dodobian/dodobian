@@ -12,7 +12,8 @@
 # new case is proven to fail, once, by breaking its guard in a copy (the result goes in the commit
 # message; the broken copies are not kept).
 # Needs docker, bash, git (with origin/main fetched), gpg, rsync. Installs nothing on the host;
-# leaves only build/dodobian-archive-keyring (a normal build of the package) and build/apt/.
+# leaves only build/dodobian-archive-keyring, a normal build of the package; the packages of a real
+# release in build/apt/ are never touched.
 # SC2015: ok and bad always return 0, so "test && ok || bad" is an if-then-else here.
 # SC2016: the single-quoted strings are scripts run inside the container, expanded there.
 # shellcheck disable=SC2015,SC2016
@@ -134,7 +135,7 @@ fixtures() {
 }
 
 # A release.sh run in its own state, with a given target: rel <state> <target conf> <args...>
-rel() { local st=$1 cf=$2; shift 2; env DODOBIAN_ROOT="$root" DODOBIAN_APTLY_ROOT="$work/st-$st" XDG_CONFIG_HOME="$work/cfg-$cf" sh "$RELEASE" "$@"; }
+rel() { local st=$1 cf=$2; shift 2; env DODOBIAN_ROOT="$root" DODOBIAN_INCOMING="$work/incoming" DODOBIAN_APTLY_ROOT="$work/st-$st" XDG_CONFIG_HOME="$work/cfg-$cf" sh "$RELEASE" "$@"; }
 run_as() { # <artifact set> <run> <repo event branch sha conclusion name>
 	export STUB_ART=$work/art-$1 STUB_RUN=$2 STUB_INFO=$3; }
 fresh_target() { rm -rf "$work/t-$1"; mkdir -p "$work/t-$1"; mkdir -p "$work/cfg-$1/dodobian"
@@ -147,8 +148,8 @@ case_fetch() {
 	local repo=dodobian/dodobian
 	run_as good 1 "$repo push main $main success packages"
 	expect "run of origin/main" pass "CI run 1" "" rel f held fetch &&
-		{ set -- "$root"/build/apt/incoming/*dbgsym*; [ -e "$1" ] && bad "debug package taken" || ok "debug package left out"
-		  set -- "$root"/build/apt/incoming/dodo-theme_*_all.deb; [ $# = 1 ] && [ -e "$1" ] && ok "all-architecture package taken once" || bad "all-architecture package taken $# times"; }
+		{ set -- "$work"/incoming/*dbgsym*; [ -e "$1" ] && bad "debug package taken" || ok "debug package left out"
+		  set -- "$work"/incoming/dodo-theme_*_all.deb; [ $# = 1 ] && [ -e "$1" ] && ok "all-architecture package taken once" || bad "all-architecture package taken $# times"; }
 	run_as good 2 "someone/fork push main $main success packages"
 	expect "fork run refused" fail "not $repo" "" rel f held fetch 2
 	run_as good 3 "$repo pull_request main $main success packages"
@@ -209,7 +210,7 @@ case_pin() { # <keyring deb> : a release whose keyring is that package must pass
 	step "check with keyring $1"
 	run_as good 1 "dodobian/dodobian push main $main success packages"
 	rel f held fetch >/dev/null 2>&1
-	cp "$work/kr/$1" "$root/build/apt/incoming/dodobian-archive-keyring_0.1.0_all.deb"
+	cp "$work/kr/$1" "$work/incoming/dodobian-archive-keyring_0.1.0_all.deb"
 	fresh_target "p$1"
 	rel "p$1" "p$1" build >/dev/null 2>&1 && rel "p$1" "p$1" sign >/dev/null 2>&1 &&
 		expect "check passes with $1" pass "pin holds -o APT::Default-Release" "" rel "p$1" "p$1" check
@@ -254,6 +255,5 @@ for c in "$@"; do
 	*) say "no such case: $c"; exit 2 ;;
 	esac
 done
-rm -rf "$root/build/apt"
 say "== $failures failed"
 [ "$failures" = 0 ]

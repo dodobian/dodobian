@@ -38,7 +38,9 @@ site=https://apt.dodobian.org
 key=${DODOBIAN_ARCHIVE_KEY:-$root/packages/dodobian-archive-keyring/keyrings/dodobian-archive-keyring.asc}
 state=${DODOBIAN_APTLY_ROOT:-${XDG_DATA_HOME:-$HOME/.local/share}/dodobian/aptly}
 public=$state/public
-incoming=$root/build/apt/incoming
+# DODOBIAN_INCOMING keeps apt/test.sh away from the packages of a real release.
+incoming=${DODOBIAN_INCOMING:-$root/build/apt/incoming}
+ci=$(dirname "$incoming")/ci
 # The image packages/build.sh builds in, plus aptly.
 image=${DODOBIAN_BUILD_IMAGE:-debian:forky@sha256:f3671d5a279b1ae356c7318ce6cdb84c600c2063d708ee97d3cce607bebfb85a}
 tool=dodobian-aptly:$(printf %s "$image" | sha256sum | cut -c1-12)
@@ -56,16 +58,20 @@ load_conf() {
 	[ -n "$upload_to" ] && [ -n "$upload_ssh" ] || die "$conf must set upload_to and upload_ssh"
 }
 
-# Does the upload target hold a Release? Sets on_target to yes or no; anything but a clear
-# "no such file" (an ssh failure, a refused path, a timeout) stops the release.
+# Does the upload target hold a Release? Sets on_target to yes or no. The target's root is listed,
+# filtered down to the Release: the root always exists, so any error (ssh, a refused path, a timeout)
+# means the target could not be asked and stops the release. No error text is interpreted: rsync and
+# the server's rrsync word a missing file differently.
 target_release() {
-	# LC_ALL=C: "No such file or directory" is strerror text, translated under other locales.
-	err=$(LC_ALL=C rsync --list-only -e "$upload_ssh" "${upload_to}dists/$suite/Release" 2>&1 >/dev/null) && rc=0 || rc=$?
-	if [ "$rc" = 0 ]; then on_target=yes; return 0; fi
-	if [ "$rc" = 23 ] && printf '%s' "$err" | grep -q 'No such file or directory'; then
-		on_target=no; return 0
-	fi
-	die "cannot ask $upload_to whether a release is there (rsync $rc): $(printf '%s' "$err" | head -n2)"
+	errf=$(mktemp "${TMPDIR:-/tmp}/release-ask.XXXXXX")
+	listing=$(rsync --list-only -r --include=/dists/ --include="/dists/$suite/" \
+		--include="/dists/$suite/Release" --exclude='*' -e "$upload_ssh" "$upload_to" 2>"$errf") && rc=0 || rc=$?
+	err=$(head -n 2 "$errf"); rm -f "$errf"
+	[ "$rc" = 0 ] || die "cannot ask $upload_to whether a release is there (rsync $rc): $err"
+	case $listing in
+	*" dists/$suite/Release"*) on_target=yes ;;
+	*) on_target=no ;;
+	esac
 }
 
 # Copy what one CI artifact holds into incoming/: binary packages without debug symbols, and the
@@ -107,10 +113,10 @@ fetch() {
 	git -C "$root" merge-base --is-ancestor "$4" "$sha" 2>/dev/null ||
 		die "run $run built $4, which is not in the history of origin/main ($sha)"
 	[ "$5" = success ] && [ "$6" = packages ] || die "run $run is $6, $5"
-	rm -rf "$root/build/apt/ci" "$incoming" && mkdir -p "$incoming"
-	gh run download "$run" -R "$repo" -D "$root/build/apt/ci" ||
+	rm -rf "$ci" "$incoming" && mkdir -p "$incoming"
+	gh run download "$run" -R "$repo" -D "$ci" ||
 		die "no artifacts for run $run: they expire after 14 days; rerun it (gh run rerun $run -R $repo)"
-	for d in "$root/build/apt/ci"/*/; do
+	for d in "$ci"/*/; do
 		a=$(basename "$d")
 		take "$d" "${a##*-}"
 	done
