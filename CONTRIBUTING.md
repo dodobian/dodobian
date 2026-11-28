@@ -14,7 +14,28 @@ later animations), and the brand. Everything lives in this one repository.
 | `apt/` | the APT archive: creating its key and releasing packages to it |
 | `site/` | the website |
 | `docs/` | public documentation |
+| `tools/` | checks of the repository itself: shellcheck over every script, the text rules, tests of the hooks |
+| `.githooks/` | the pre-commit and commit-msg hooks |
 | `.github/workflows/` | CI |
+
+## Before the first commit
+
+Enable the hooks in every clone; git does not do it for you:
+
+```sh
+git config core.hooksPath .githooks
+git config core.hooksPath      # must print .githooks
+tools/test-hooks.sh            # must end with "0 failed": proves the hooks run and refuse
+```
+
+The pre-commit hook checks what is staged: no Cyrillic outside `site/ru/`, no secrets (it needs
+[gitleaks](https://github.com/gitleaks/gitleaks) and refuses without it), and shellcheck over every
+script (it needs shellcheck). The commit-msg hook checks the Conventional Commits form below. CI runs
+the same checks on the whole tree, so an unwired hook is caught there.
+
+Each clone may also keep a list of words that must never be published, one per line, in
+`.git/info/forbidden-words` (inside `.git`, so never committed): host names, home paths, the names of
+private tools. The hooks refuse any staged line or commit message that contains one of them.
 
 ## Rules
 
@@ -35,4 +56,5 @@ later animations), and the brand. Everything lives in this one repository.
   metapackage (`dodo-desktop` plus the distribution's defaults), the archive keyring, the
   installer, and the `+dodobian<N>` rebuilds of Debian packages.
 - **Generated files** are regenerated from their tools in `brand/tools/`, never edited by hand.
+- **Shell scripts** follow [docs/shell.md](docs/shell.md); a new test is proven by making it fail once.
 - **Configs ship as Debian packages**, so `apt upgrade` updates them. No `git clone` installers.

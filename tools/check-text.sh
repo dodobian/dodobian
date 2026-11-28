@@ -1,0 +1,79 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 The Dodobian authors
+#
+# Text rules of the repository, checked line by line:
+#   - no Cyrillic outside site/ru/ (everything published is English; the Russian site lives there);
+#   - none of the words listed in .git/info/forbidden-words, one per line, case-insensitive. The list
+#     is local to each clone and never committed: it holds what must not be published (host names,
+#     home paths, names of tools), so naming it here would publish it.
+#
+# Usage: tools/check-text.sh              every tracked file, as it is in the working tree
+#        tools/check-text.sh --staged     the files staged for commit, as they are in the index
+#        tools/check-text.sh --message F  a commit message file, every line: `git commit -m` keeps
+#                                         lines starting with #, so they are checked too
+# Exit: 0 clean, 1 found something (printed as file:line), 2 could not check.
+# Binary files are skipped. Without a local word list that check is skipped, and says so.
+set -eu
+export LC_ALL=C
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+command -v git >/dev/null || { echo "check-text: git is missing: checked nothing" >&2; exit 2; }
+words=$(git rev-parse --git-path info/forbidden-words)
+cyr=$(printf '[\320\321][\200-\277]')
+found=0
+
+# One file: <name to print> <Cyrillic allowed: yes|no> <path of its text>. Runs in this shell, never
+# at the end of a pipe: a pipe would run it in a subshell, and what it found would be lost.
+check() {
+	if [ "$2" = no ]; then
+		# grep -I skips binary content; exit 1 means "no match", 2 "could not read".
+		rc=0; grep -I -n -- "$cyr" "$3" >"$hit" || rc=$?
+		[ "$rc" -le 1 ] || { echo "check-text: could not read $1" >&2; exit 2; }
+		if [ -s "$hit" ]; then sed "s|^\([0-9]*\):.*|$1:\1   <- Cyrillic outside site/ru/|" "$hit"; found=1; fi
+	fi
+	if [ -n "$patterns" ]; then
+		rc=0; grep -I -n -i -F -f "$patterns" "$3" >"$hit" || rc=$?
+		[ "$rc" -le 1 ] || { echo "check-text: could not read $1" >&2; exit 2; }
+		if [ -s "$hit" ]; then sed "s|^\([0-9]*\):.*|$1:\1   <- a word from the local forbidden list|" "$hit"; found=1; fi
+	fi
+	return 0
+}
+
+cyr_allowed() { case $1 in site/ru/*) echo yes ;; *) echo no ;; esac; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/check-text.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+hit=$work/hit
+patterns=
+if [ -s "$words" ]; then
+	grep -v -e '^#' -e '^[[:space:]]*$' "$words" >"$work/words" || true
+	[ -s "$work/words" ] && patterns=$work/words
+fi
+[ -n "$patterns" ] || echo "check-text: SKIPPED the forbidden words: no list in $words" >&2
+case ${1:-} in
+--message)
+	f=${2:?usage: tools/check-text.sh --message FILE}
+	[ -r "$f" ] || { echo "check-text: could not read $f" >&2; exit 2; }
+	check "commit message" no "$f"
+	;;
+--staged)
+	git diff --cached --name-only --diff-filter=ACMR -z >"$work/list0" ||
+		{ echo "check-text: could not list the staged files" >&2; exit 2; }
+	tr '\0' '\n' <"$work/list0" >"$work/list"
+	while IFS= read -r f; do
+		git show ":$f" >"$work/blob" || { echo "check-text: could not read $f from the index" >&2; exit 2; }
+		check "$f" "$(cyr_allowed "$f")" "$work/blob"
+	done <"$work/list"
+	;;
+'')
+	git ls-files -z >"$work/list0" || { echo "check-text: could not list the files" >&2; exit 2; }
+	tr '\0' '\n' <"$work/list0" >"$work/list"
+	while IFS= read -r f; do
+		[ -f "$f" ] || continue
+		check "$f" "$(cyr_allowed "$f")" "$f"
+	done <"$work/list"
+	;;
+*) echo "usage: tools/check-text.sh [--staged | --message FILE]" >&2; exit 2 ;;
+esac
+[ "$found" = 0 ] || { echo "check-text: the lines above break the text rules (CONTRIBUTING.md)" >&2; exit 1; }

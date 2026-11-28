@@ -1,0 +1,36 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 The Dodobian authors
+#
+# Checks a commit message (CONTRIBUTING.md): a Conventional Commits subject in English,
+# `<type>[(scope)][!]: <description>`, the description starting lowercase and without a trailing
+# period; and the whole message free of Cyrillic and of the clone's local forbidden words
+# (tools/check-text.sh --message, every line: `git commit -m` keeps lines starting with #). Merge,
+# revert, fixup! and squash! subjects made by git pass.
+set -eu
+export LC_ALL=C
+cd "$(git rev-parse --show-toplevel)"
+msg=$1
+blocked=0
+refuse() { echo "commit-msg: $*" >&2; blocked=1; }
+
+subject=$(grep -v '^#' "$msg" | sed -n '/[^[:space:]]/{p;q;}') || true
+case $subject in
+'Merge '* | 'Revert "'* | 'fixup! '* | 'squash! '* | 'amend! '*) ;;
+*)
+	types='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
+	if ! printf '%s\n' "$subject" | grep -Eq "^($types)(\([a-z0-9][a-z0-9.-]*\))?!?: [^A-Z[:space:]]"; then
+		refuse "subject is not '<type>[(scope)][!]: <lowercase description>' with type one of ${types}: $subject"
+	fi
+	case $subject in *.) refuse "subject ends with a period: $subject" ;; esac
+	;;
+esac
+
+tools/check-text.sh --message "$msg" && rc=0 || rc=$?
+case $rc in
+0) ;;
+1) refuse "the message breaks the text rules (lines above)" ;;
+*) refuse "could not check the message text (exit $rc)" ;;
+esac
+
+[ "$blocked" = 0 ] || exit 1

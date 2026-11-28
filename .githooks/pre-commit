@@ -1,0 +1,46 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 The Dodobian authors
+#
+# Checks a commit before it is made. Enabled per clone: git config core.hooksPath .githooks
+#   1. text rules on what is staged (tools/check-text.sh --staged): no Cyrillic outside site/ru/,
+#      none of the words of the clone's local forbidden list;
+#   2. no secrets in what is staged (gitleaks) - a missing gitleaks blocks the commit, because a
+#      silent skip would read as "no secrets";
+#   3. every shell script passes shellcheck (tools/shellcheck-all.sh, the same list CI lints).
+# Each refusal says what was not checked and why. `git commit --no-verify` skips all three, the
+# secret scan included.
+set -eu
+export LC_ALL=C
+cd "$(git rev-parse --show-toplevel)"
+# Named through a variable so tools/test-hooks.sh can point it at a missing binary.
+gitleaks=${DODOBIAN_GITLEAKS:-gitleaks}
+blocked=0
+refuse() { echo "pre-commit: $*" >&2; blocked=1; }
+
+tools/check-text.sh --staged && rc=0 || rc=$?
+case $rc in
+0) ;;
+1) refuse "staged text breaks the text rules (lines above)" ;;
+*) refuse "could not check the staged text (exit $rc): nothing was certified" ;;
+esac
+
+if command -v "$gitleaks" >/dev/null; then
+	"$gitleaks" git --pre-commit --staged --redact --no-banner . >/dev/null 2>"${TMPDIR:-/tmp}/pre-commit-gitleaks.$$" && rc=0 || rc=$?
+	if [ "$rc" != 0 ]; then
+		cat "${TMPDIR:-/tmp}/pre-commit-gitleaks.$$" >&2
+		refuse "gitleaks found a secret in the staged changes, or could not scan them (exit $rc)"
+	fi
+	rm -f "${TMPDIR:-/tmp}/pre-commit-gitleaks.$$"
+else
+	refuse "gitleaks is missing: staged changes were NOT scanned for secrets. Install gitleaks."
+fi
+
+tools/shellcheck-all.sh >/dev/null && rc=0 || rc=$?
+case $rc in
+0) ;;
+1) tools/shellcheck-all.sh >&2 || true; refuse "shellcheck found problems (above)" ;;
+*) refuse "could not run shellcheck (exit $rc): shell scripts were NOT checked" ;;
+esac
+
+[ "$blocked" = 0 ] || { echo "pre-commit: commit refused" >&2; exit 1; }
