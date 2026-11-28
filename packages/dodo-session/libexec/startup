@@ -3,8 +3,8 @@
 # Copyright (C) 2026 The Dodobian authors
 #
 # Run by labwc once it is up (labwc -s): the outputs exist now. Writes the per-output wallpaper
-# defaults for xfdesktop, hands the session environment to D-Bus and systemd, and starts
-# dodo-session.target (panel, desktop, kanshi, XDG autostart).
+# defaults for xfdesktop and the panel layout for xfce4-panel, hands the session environment to
+# D-Bus and systemd, and starts dodo-session.target (panel, desktop, kanshi, XDG autostart).
 set -u
 . /usr/share/dodo-session/common.sh
 
@@ -42,6 +42,19 @@ mkdir -p "$x"
 	done
 	printf '    </property>\n  </property>\n</channel>\n'
 } > "$x/xfce4-desktop.xml"
+
+# xfce4-panel places a panel by output name too: two panels on every output present.
+panel_outputs=
+for o in $outputs; do
+	valid_outputs "$o" && panel_outputs="$panel_outputs $o"
+done
+if [ -n "$panel_outputs" ]; then
+	# shellcheck disable=SC2086 # a list of checked output names
+	"$DODO_LIB/panel-defaults" $panel_outputs > "$x/xfce4-panel.xml" \
+		|| say "could not write the panel layout"
+else
+	say "no outputs: the panel starts with its own defaults"
+fi
 
 # D-Bus-activated services (xfconfd, portals) and systemd user units get the session's environment.
 vars=

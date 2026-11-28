@@ -1,6 +1,6 @@
 [Desktop Entry]
 Name=Dodo Desktop
-Comment=Classic desktop: labwc, Waybar and xfdesktop
+Comment=Classic desktop: labwc, xfce4-panel and xfdesktop
 Exec=/usr/bin/dodo-session
 Type=Application
 DesktopNames=labwc;wlroots

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Screenshot
+Comment=Take a screenshot of an area (Super+Shift+S)
+Exec=/usr/libexec/dodo-session/screenshot
+Icon=applets-screenshooter
+NoDisplay=true

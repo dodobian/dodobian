@@ -10,7 +10,7 @@
 #     (AddDesktop, RemoveDesktop, GoToDesktop add=: patch 0004; ToggleDesktopOverview: 0006), which
 #     the archive's labwc drops;
 #   - the login-time files are valid: the xfdesktop wallpaper defaults (XML, one entry per output);
-#     the panel wrapper starts Waybar with the Dodo panel;
+#     the panel layout names every output twice (a top and a bottom panel) and is valid XML;
 #   - the session log says labwc exited cleanly, warns that this labwc is not our build, and
 #     ignores the old pinned= key.
 apt-get install -y -qq --no-install-recommends libxml2-utils >/dev/null
@@ -21,16 +21,12 @@ names=$(dpkg -L dodo-session | while read -r f; do [ -f "$f" ] && grep -lE "Virt
 [ -z "$names" ] || { echo "monitor names in: $names"; exit 1; }
 
 run=$(mktemp -d)
-mkdir -p "$run/xdg" "$run/home/.config/dodo" "$run/home/.config/labwc" "$run/shim" "$run/snap"
+mkdir -p "$run/xdg" "$run/home/.config/dodo" "$run/home/.config/labwc" "$run/snap"
 chmod 700 "$run/xdg"
 printf 'primary = HEADLESS-2\npinned = HEADLESS-1\n' > "$run/home/.config/dodo/session.conf"
-# Waybar is not started: a stand-in records the arguments the wrapper hands it.
-printf '#!/bin/sh\necho "$@" > %s/snap/waybar-args\n' "$run" > "$run/shim/waybar"
-chmod 755 "$run/shim/waybar"
-# The user's autostart (read after ours): run the panel wrapper, keep the login-time layer, leave.
+# The user's autostart (read after ours): keep the login-time layer, leave.
 cat > "$run/home/.config/labwc/autostart" <<EOF
 sleep 2
-PATH=$run/shim:\$PATH DODO_SESSION=1 /usr/libexec/dodo-session/waybar
 cp -r "\$XDG_RUNTIME_DIR/dodo" $run/snap/
 labwc --exit
 EOF
@@ -59,7 +55,12 @@ x="$s/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml"
 xmllint --noout "$x"
 [ "$(grep -c 'name="monitorHEADLESS-[12]"' "$x")" = 2 ]
 grep -q 'name="single-workspace-mode" type="bool" value="true"' "$x"  # desktops come and go
-grep -q -- "-c /usr/share/dodo/waybar/config.json" "$run/snap/waybar-args"
+p="$s/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml"
+xmllint --noout "$p"
+[ "$(grep -c 'name="output-name" type="string" value="HEADLESS-1"' "$p")" = 2 ]
+[ "$(grep -c 'name="output-name" type="string" value="HEADLESS-2"' "$p")" = 2 ]
+grep -q 'value="/usr/share/dodo/panel/dodo-screenshot.desktop"' "$p"
+[ -r /usr/share/dodo/panel/dodo-screenshot.desktop ]
 echo "terminal"
 t=$(env -i HOME="$run/home" PATH=/usr/bin:/bin XDG_CONFIG_DIRS=/usr/share/dodo/xdg:/etc/xdg xdg-terminal-exec --print-id)
 [ "$t" = xfce4-terminal.desktop ] || { echo "default terminal is $t"; exit 1; }

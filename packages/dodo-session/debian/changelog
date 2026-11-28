@@ -1,3 +1,15 @@
+dodo-session (0.7.0) unstable; urgency=medium
+
+  * The panels are xfce4-panel instead of Waybar, in the same two-panel
+    layout on every monitor: Applications (Whisker menu, with log out,
+    restart and shut down), Places, screenshot, tray, sound and clock above;
+    show desktop, the windows of that monitor and its desktops below. The
+    layout is written at login for the monitors present, as the wallpaper
+    is; a user's own panel settings win.
+  * Waybar stays off in the Dodo session (it is still enabled for others).
+
+ -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Sat, 28 Nov 2026 22:40:00 +0400
+
 dodo-session (0.6.0) unstable; urgency=medium
 
   * Super+Up opens the desktop overview of the monitor under the pointer:
