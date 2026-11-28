@@ -244,7 +244,8 @@ def page(lang):
 <link rel="alternate" hreflang="x-default" href="{SITE}/">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <meta name="theme-color" content="#0E2620">
-<link rel="icon" href="{pre}assets/favicon.ico" sizes="32x32">
+<link rel="icon" href="{pre}assets/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" href="{pre}assets/icon-192.png" type="image/png" sizes="192x192">
 <link rel="icon" href="{pre}assets/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="{pre}assets/apple-touch-icon.png">
 <link rel="preload" href="{pre}assets/fonts/nunito-{"latin" if lang == "en" else "cyrillic"}.woff2" as="font" type="font/woff2" crossorigin>
@@ -323,8 +324,13 @@ def build_assets(a):
     for w in WALL_WIDTHS:
         run("magick", art, "-resize", f"{w}x", "-quality", "78", os.path.join(a, f"lagoon-{w}.webp"))
         run("magick", art, "-resize", f"{w}x", "-quality", "55", os.path.join(a, f"lagoon-{w}.avif"))
-    run("magick", os.path.join(BRAND, "png", "dmark-small-16.png"), os.path.join(BRAND, "png", "dmark-32.png"), os.path.join(a, "favicon.ico"))
+    # search engines want an icon of 48 px or more, and some crawlers only ask for /favicon.ico
+    run("magick", os.path.join(BRAND, "png", "dmark-small-16.png"), os.path.join(BRAND, "png", "dmark-32.png"),
+        os.path.join(BRAND, "png", "dmark-48.png"), os.path.join(a, "favicon.ico"))
+    shutil.copy(os.path.join(a, "favicon.ico"), os.path.join(os.path.dirname(a), "favicon.ico"))
     tmp = os.path.join(a, ".tmp.png")
+    run("rsvg-convert", "-w", "184", "-h", "184", "--keep-aspect-ratio", os.path.join(BRAND, "svg", "dmark.svg"), "-o", tmp)
+    run("magick", tmp, "-background", "none", "-gravity", "center", "-extent", "192x192", "-strip", os.path.join(a, "icon-192.png"))
     run("rsvg-convert", "-w", "140", os.path.join(BRAND, "svg", "emblem.svg"), "-o", tmp)
     run("magick", "-size", "180x180", "xc:#F3E7C9", tmp, "-gravity", "center", "-composite", os.path.join(a, "apple-touch-icon.png"))
     # link preview, 1200x630: the wallpaper, a jungle gradient on the left, the light wordmark and the line
