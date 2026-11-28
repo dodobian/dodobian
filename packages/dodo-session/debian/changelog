@@ -1,3 +1,12 @@
+dodo-session (0.6.0) unstable; urgency=medium
+
+  * Super+Up opens the desktop overview of the monitor under the pointer:
+    thumbnails of its desktops to click, "+" to add one, the "x" of a
+    hovered one to remove it (Dodobian's labwc, patch 0006). Super+F
+    maximizes, as before.
+
+ -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Sat, 28 Nov 2026 22:00:00 +0400
+
 dodo-session (0.5.1) unstable; urgency=medium
 
   * Mark the shell constructs that are meant as they are for shellcheck:

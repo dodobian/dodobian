@@ -53,7 +53,8 @@
     <keybind key="W-equal"><action name="AddDesktop"/></keybind>
     <keybind key="W-minus"><action name="RemoveDesktop"/></keybind>
     <keybind key="W-f"><action name="ToggleMaximize"/></keybind>
-    <keybind key="W-Up"><action name="Maximize"/></keybind>
+    <!-- The desktops of this monitor as thumbnails, as Mission Control on macOS (patch 0006). -->
+    <keybind key="W-Up"><action name="ToggleDesktopOverview"/></keybind>
     <keybind key="W-Down"><action name="Iconify"/></keybind>
     <keybind key="W-d"><action name="ToggleShowDesktop"/></keybind>
     <keybind key="W-q"><action name="Close"/></keybind>
