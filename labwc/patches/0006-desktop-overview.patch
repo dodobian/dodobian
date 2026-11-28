@@ -1,0 +1,1516 @@
+Description: A desktop overview, as Mission Control on macOS
+ With workspaces per output (patch 0004) a user has to remember what lives
+ on which desktop, and keys only step left and right. On macOS, Mission
+ Control shows the desktops of the screen as a strip of thumbnails: one
+ click goes to any of them, and desktops are added and removed there. This
+ patch adds that as an action, ToggleDesktopOverview.
+ .
+ The overview covers the output nearest to the cursor: the screen dims, and
+ a strip at its top shows a thumbnail of every workspace of the output's
+ group, its name under it (the current one bold), and with <desktops
+ dynamic> a "+" tile. A thumbnail is a snapshot of the output showing that
+ workspace (the snapshot of patch 0005, with the workspace's tree swapped
+ in), without the top and overlay layers, halved on the GPU until it is
+ less than twice the thumbnail and then scaled to it, in buffers aligned to
+ 16 by 4 pixels because llvmpipe reads past the end of rows of other sizes.
+ Snapshots render into a private swapchain with direct scanout off, so an
+ output covered by one wallpaper buffer is still drawn.
+ .
+ Input goes to the overview while it is open (LAB_INPUT_STATE_OVERVIEW,
+ entered and left like the menu's, with the focus restored unless the
+ workspace it was on is gone): the pointer hovers a thumbnail to select it
+ and show its "x", a click goes there, adds or removes, and a click beside
+ the strip closes it; Left and Right without modifiers move the selection,
+ Return or Space goes, Escape closes; any other keybind closes the
+ overview and runs, ToggleDesktopOverview itself only closes it; the wheel
+ does nothing; holding the key does not repeat the toggle. The strip
+ comes down and fades in over 250 ms on the curve of patch 0005, and fades
+ out over 200 ms, taking no input while it does; the dimmed screen never
+ takes input, so a click beside the strip reaches the input mode and
+ closes. Snapshots leave out the overview and a slide still running. A
+ new session lock, a change of the output layout (an output off, moved or
+ with a new mode), a reconfigure and a workspace of its group destroyed by
+ anyone else (an ext-workspace client) close it at once.
+ .
+ Known limits: thumbnails are taken when the overview opens and do not
+ follow the windows; a rotated output gets empty tiles, as it gets no
+ slide; windows cannot be dragged onto a thumbnail yet.
+Author: The Dodobian authors
+Origin: vendor, https://github.com/dodobian/dodobian/tree/main/labwc
+Forwarded: no
+---
+diff --git a/docs/labwc-actions.5.scd b/docs/labwc-actions.5.scd
+index 5e37d90..bce0007 100644
+--- a/docs/labwc-actions.5.scd
++++ b/docs/labwc-actions.5.scd
+@@ -358,6 +358,15 @@ Actions are used in menus and keyboard/mouse bindings.
+ 	nearest to the cursor. Its windows move to the workspace on its left,
+ 	or on its right for the first one. The only workspace stays.
+ 
++*<action name="ToggleDesktopOverview" />*
++	Open or close the desktop overview of the output nearest to the cursor:
++	a strip of thumbnails of its workspaces at the top of the dimmed screen,
++	as Mission Control on macOS. A click on a thumbnail switches to that
++	workspace. With <desktops dynamic>, a "+" tile adds a workspace and an
++	"x" over a hovered thumbnail removes it. Left and Right move the
++	selection, Return switches to it, Escape or a click beside the strip
++	closes the overview, and any other keybind closes it and runs.
++
+ *<action name="VirtualOutputAdd" output_name="value" />*
+ 	Add virtual output (headless backend).
+ 
+diff --git a/include/action.h b/include/action.h
+index b09aa35..3acef0f 100644
+--- a/include/action.h
++++ b/include/action.h
+@@ -38,6 +38,8 @@ struct wl_list *action_get_querylist(struct action *action, const char *key);
+ void action_arg_from_xml_node(struct action *action, const char *nodename, const char *content);
+ 
+ bool actions_contain_toggle_keybinds(struct wl_list *action_list);
++/* True if the actions open or close the desktop overview */
++bool actions_contain_desktop_overview(struct wl_list *action_list);
+ 
+ /**
+  * actions_run() - Run actions.
+diff --git a/include/common/node-type.h b/include/common/node-type.h
+index 52fff3b..46fd4c8 100644
+--- a/include/common/node-type.h
++++ b/include/common/node-type.h
+@@ -48,6 +48,7 @@ enum lab_node_type {
+ 	LAB_NODE_ROOT,
+ 	LAB_NODE_MENUITEM,
+ 	LAB_NODE_CYCLE_OSD_ITEM,
++	LAB_NODE_OVERVIEW_ITEM,
+ 	LAB_NODE_LAYER_SURFACE,
+ 	LAB_NODE_UNMANAGED,
+ 	LAB_NODE_ALL,
+diff --git a/include/desktop-overview.h b/include/desktop-overview.h
+new file mode 100644
+index 0000000..ede2a42
+--- /dev/null
++++ b/include/desktop-overview.h
+@@ -0,0 +1,45 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef LABWC_DESKTOP_OVERVIEW_H
++#define LABWC_DESKTOP_OVERVIEW_H
++
++#include <stdbool.h>
++#include <xkbcommon/xkbcommon.h>
++
++struct output;
++struct overview_item;
++struct wlr_scene_node;
++struct workspace;
++
++/*
++ * The desktop overview, as Mission Control on macOS: a strip of thumbnails
++ * of the desktops of one output at its top, over the dimmed screen. A click
++ * on a thumbnail goes to that desktop, "+" adds one, the "x" shown over a
++ * hovered thumbnail removes it (with <desktops dynamic>). The keyboard
++ * moves with Left and Right, Return goes, Escape closes. While it is open,
++ * the input mode is LAB_INPUT_STATE_OVERVIEW.
++ */
++
++/* Open on the output under the cursor, or close */
++void desktop_overview_toggle(void);
++/* Close, fading out or at once */
++void desktop_overview_close(bool animate);
++bool desktop_overview_is_open(void);
++
++/* The overview's scene node, to be left out of snapshots (NULL if closed) */
++struct wlr_scene_node *desktop_overview_node(void);
++
++/* Every frame of the output, before it is rendered */
++void desktop_overview_frame(struct output *output);
++/* The output goes away */
++void desktop_overview_output_removed(struct output *output);
++/* A workspace is about to be destroyed */
++void desktop_overview_workspace_destroyed(struct workspace *workspace);
++
++/* Pointer input in LAB_INPUT_STATE_OVERVIEW; node is an overview item or NULL */
++void desktop_overview_hover(struct wlr_scene_node *node);
++void desktop_overview_press(void);
++void desktop_overview_release(struct wlr_scene_node *node);
++/* Keyboard input in LAB_INPUT_STATE_OVERVIEW; true if the key was used */
++bool desktop_overview_key(xkb_keysym_t sym);
++
++#endif /* LABWC_DESKTOP_OVERVIEW_H */
+diff --git a/include/labwc.h b/include/labwc.h
+index ae6e44b..1d5ff70 100644
+--- a/include/labwc.h
++++ b/include/labwc.h
+@@ -20,6 +20,7 @@ enum input_mode {
+ 	LAB_INPUT_STATE_RESIZE,
+ 	LAB_INPUT_STATE_MENU,
+ 	LAB_INPUT_STATE_CYCLE, /* a.k.a. window switching */
++	LAB_INPUT_STATE_OVERVIEW, /* the desktop overview */
+ };
+ 
+ struct seat {
+diff --git a/include/node.h b/include/node.h
+index 6e459f6..cc62f93 100644
+--- a/include/node.h
++++ b/include/node.h
+@@ -25,6 +25,7 @@ struct node_descriptor {
+  * @view: associated view
+  * @data: struct to point to as follows:
+  *   - LAB_NODE_CYCLE_OSD_ITEM struct cycle_osd_item
++ *   - LAB_NODE_OVERVIEW_ITEM  struct overview_item
+  *   - LAB_NODE_LAYER_SURFACE  struct lab_layer_surface
+  *   - LAB_NODE_LAYER_POPUP    struct lab_layer_popup
+  *   - LAB_NODE_MENUITEM       struct menuitem
+@@ -60,6 +61,13 @@ struct menuitem *node_menuitem_from_node(
+ struct cycle_osd_item *node_cycle_osd_item_from_node(
+ 	struct wlr_scene_node *wlr_scene_node);
+ 
++/**
++ * node_overview_item_from_node - return desktop overview item from node
++ * @wlr_scene_node: wlr_scene_node from which to return data
++ */
++struct overview_item *node_overview_item_from_node(
++	struct wlr_scene_node *wlr_scene_node);
++
+ /**
+  * node_try_ssd_button_from_node - return ssd_button or NULL from node
+  * @wlr_scene_node: wlr_scene_node from which to return data
+diff --git a/include/workspace-slide.h b/include/workspace-slide.h
+index 1a8c3af..9c2de76 100644
+--- a/include/workspace-slide.h
++++ b/include/workspace-slide.h
+@@ -5,6 +5,8 @@
+ #include <stdbool.h>
+ 
+ struct output;
++struct wlr_buffer;
++struct workspace;
+ struct workspace_group;
+ 
+ /*
+@@ -25,4 +27,16 @@ void workspace_slide_frame(struct output *output);
+ /* Stop at once, e.g. when the output goes away */
+ void workspace_slide_cancel(struct output *output);
+ 
++/*
++ * The output as it would look showing the given workspace of its group
++ * (NULL: the current one), without the top and overlay layers, menus and
++ * on-screen displays. The buffer has the output's size in pixels; the
++ * caller unlocks it.
++ */
++struct wlr_buffer *workspace_snapshot(struct output *output,
++	struct workspace *workspace);
++
++/* The Dodo curve, cubic-bezier(0.25, 1, 0.5, 1), for x in 0..1 */
++double workspace_slide_ease(double x);
++
+ #endif /* LABWC_WORKSPACE_SLIDE_H */
+diff --git a/src/action.c b/src/action.c
+index 391ffcc..83e3dad 100644
+--- a/src/action.c
++++ b/src/action.c
+@@ -21,6 +21,7 @@
+ #include "config/rcxml.h"
+ #include "cycle.h"
+ #include "debug.h"
++#include "desktop-overview.h"
+ #include "input/keyboard.h"
+ #include "input/key-state.h"
+ #include "labwc.h"
+@@ -114,6 +115,7 @@ struct action_arg_list {
+ 	X(GO_TO_DESKTOP, "GoToDesktop") \
+ 	X(ADD_DESKTOP, "AddDesktop") \
+ 	X(REMOVE_DESKTOP, "RemoveDesktop") \
++	X(TOGGLE_DESKTOP_OVERVIEW, "ToggleDesktopOverview") \
+ 	X(TOGGLE_SNAP_TO_REGION, "ToggleSnapToRegion") \
+ 	X(SNAP_TO_REGION, "SnapToRegion") \
+ 	X(UNSNAP, "UnSnap") \
+@@ -605,6 +607,18 @@ actions_contain_toggle_keybinds(struct wl_list *action_list)
+ 	return false;
+ }
+ 
++bool
++actions_contain_desktop_overview(struct wl_list *action_list)
++{
++	struct action *action;
++	wl_list_for_each(action, action_list, link) {
++		if (action->type == ACTION_TYPE_TOGGLE_DESKTOP_OVERVIEW) {
++			return true;
++		}
++	}
++	return false;
++}
++
+ static bool
+ action_list_is_valid(struct wl_list *actions)
+ {
+@@ -1431,6 +1445,9 @@ run_action(struct view *view, struct action *action,
+ 	case ACTION_TYPE_REMOVE_DESKTOP:
+ 		workspaces_remove(workspaces_current());
+ 		break;
++	case ACTION_TYPE_TOGGLE_DESKTOP_OVERVIEW:
++		desktop_overview_toggle();
++		break;
+ 	case ACTION_TYPE_MOVE_TO_OUTPUT: {
+ 		if (!view) {
+ 			break;
+diff --git a/src/desktop-overview.c b/src/desktop-overview.c
+new file mode 100644
+index 0000000..deea823
+--- /dev/null
++++ b/src/desktop-overview.c
+@@ -0,0 +1,892 @@
++// SPDX-License-Identifier: GPL-2.0-only
++#define _POSIX_C_SOURCE 200809L
++#include "desktop-overview.h"
++#include <assert.h>
++#include <cairo.h>
++#include <math.h>
++#include <pango/pangocairo.h>
++#include <stdlib.h>
++#include <time.h>
++#include <wlr/render/allocator.h>
++#include <wlr/render/swapchain.h>
++#include <wlr/render/wlr_renderer.h>
++#include <wlr/types/wlr_buffer.h>
++#include <wlr/types/wlr_output_layout.h>
++#include <wlr/util/log.h>
++#include <scenefx/types/wlr_scene.h>
++#include "buffer.h"
++#include "common/font.h"
++#include "common/graphic-helpers.h"
++#include "common/list.h"
++#include "common/macros.h"
++#include "common/mem.h"
++#include "common/scene-helpers.h"
++#include "config/rcxml.h"
++#include "input/cursor.h"
++#include "labwc.h"
++#include "node.h"
++#include "output.h"
++#include "session-lock.h"
++#include "theme.h"
++#include "workspace-slide.h"
++#include "workspaces.h"
++
++#define OPEN_MS 250.0
++#define CLOSE_MS 200.0
++
++/* Geometry in logical pixels */
++#define TOP 28          /* from the top of the output to the strip */
++#define DROP 24         /* how far the strip comes down while opening */
++#define SHADOW 24       /* room for the strip's shadow around it */
++#define PAD 16          /* inside the strip */
++#define GAP 18          /* between thumbnails */
++#define LABEL_GAP 7     /* between a thumbnail and its name */
++#define STRIP_RADIUS 20
++#define THUMB_RADIUS 10
++#define RING 2          /* the frame of the selected thumbnail */
++#define GLOW 3          /* and the soft ring around it */
++#define REMOVE_SIZE 22  /* the "x" button */
++#define DIM 0.38f
++
++enum overview_item_kind {
++	OVERVIEW_ITEM_DESKTOP,
++	OVERVIEW_ITEM_ADD,
++	OVERVIEW_ITEM_REMOVE,
++	OVERVIEW_ITEM_STRIP, /* the strip between thumbnails: does nothing */
++};
++
++struct overview_item {
++	struct wl_list link; /* struct overview.items */
++	enum overview_item_kind kind;
++	struct workspace *workspace; /* the desktop shown or removed */
++	struct wlr_scene_tree *tree;
++	struct wlr_scene_rect *hitbox;
++	struct wlr_scene_rect *ring;
++	struct wlr_scene_rect *glow;
++	struct overview_item *remove; /* a desktop's "x" */
++	struct overview_item *owner;  /* the desktop of an "x" */
++};
++
++struct overview {
++	struct output *output;
++	struct workspace_group *group;
++	struct workspace *opened_on;
++	struct wlr_box box; /* the output in layout coordinates */
++	struct wlr_scene_tree *tree;
++	struct wlr_scene_buffer *dim; /* takes no input: clicks beside the strip reach the cursor code */
++	struct wlr_scene_tree *strip;
++	int strip_x;
++	struct wl_list items;
++	struct overview_item *selected;
++	struct overview_item *hovered; /* the desktop whose "x" shows */
++	struct lab_data_buffer *remove_buffer;
++
++	double progress, from, to;
++	struct timespec start;
++	bool closing;
++	bool pressed;
++	bool busy; /* the overview itself adds or removes a desktop */
++};
++
++static struct overview *overview;
++
++static double
++elapsed_ms(const struct timespec *start)
++{
++	struct timespec now;
++	clock_gettime(CLOCK_MONOTONIC, &now);
++	return (now.tv_sec - start->tv_sec) * 1000.0
++		+ (now.tv_nsec - start->tv_nsec) / 1e6;
++}
++
++static void
++premultiply(const float *color, float alpha, float out[4])
++{
++	float a = color[3] * alpha;
++	out[0] = color[0] * a;
++	out[1] = color[1] * a;
++	out[2] = color[2] * a;
++	out[3] = a;
++}
++
++static float *
++accent(void)
++{
++	return rc.theme->osd_window_switcher_thumbnail.item_active_border_color;
++}
++
++static void
++rounded_rect(cairo_t *cairo, double x, double y, double w, double h, double r)
++{
++	r = MIN(r, MIN(w, h) / 2);
++	cairo_new_sub_path(cairo);
++	cairo_arc(cairo, x + w - r, y + r, r, -G_PI / 2, 0);
++	cairo_arc(cairo, x + w - r, y + h - r, r, 0, G_PI / 2);
++	cairo_arc(cairo, x + r, y + h - r, r, G_PI / 2, G_PI);
++	cairo_arc(cairo, x + r, y + r, r, G_PI, 3 * G_PI / 2);
++	cairo_close_path(cairo);
++}
++
++static bool
++reject_input(struct wlr_scene_buffer *buffer, double *sx, double *sy)
++{
++	return false;
++}
++
++/*
++ * Halve the snapshot until it is less than twice the thumbnail, then
++ * scale it to the thumbnail: one bilinear step from 4K to a few hundred
++ * pixels would only sample every tenth pixel and shimmer. Buffers are
++ * allocated a little larger, 16 by 4 aligned, because llvmpipe reads past
++ * the end of rows of other sizes; the image sits at their top left and
++ * *box says how much of the result it covers.
++ */
++static struct wlr_buffer *
++shrink(struct wlr_buffer *source, int width, int height, struct wlr_fbox *box)
++{
++	const struct wlr_drm_format *format =
++		&overview->output->wlr_output->swapchain->format;
++	struct wlr_buffer *current = wlr_buffer_lock(source);
++	int cw = source->width, ch = source->height;
++	while (cw != width || ch != height) {
++		int w = cw / 2, h = ch / 2;
++		if (w < width * 2 || h < height * 2) {
++			w = width;
++			h = height;
++		}
++		struct wlr_texture *texture =
++			wlr_texture_from_buffer(server.renderer, current);
++		struct wlr_buffer *next = NULL;
++		if (texture) {
++			/* Held by a lock from here on, as the snapshot is */
++			struct wlr_buffer *created = wlr_allocator_create_buffer(
++				server.allocator, (w + 15) & ~15, (h + 3) & ~3,
++				format);
++			if (created) {
++				next = wlr_buffer_lock(created);
++				wlr_buffer_drop(created);
++			}
++		}
++		struct wlr_render_pass *pass = next
++			? wlr_renderer_begin_buffer_pass(server.renderer, next, NULL)
++			: NULL;
++		if (pass) {
++			wlr_render_pass_add_rect(pass, &(struct wlr_render_rect_options){
++				.box = { .width = next->width, .height = next->height },
++				.color = { 0, 0, 0, 0 },
++				.blend_mode = WLR_RENDER_BLEND_MODE_NONE,
++			});
++			wlr_render_pass_add_texture(pass,
++				&(struct wlr_render_texture_options){
++					.texture = texture,
++					.src_box = { .width = cw, .height = ch },
++					.dst_box = { .width = w, .height = h },
++					.filter_mode = WLR_SCALE_FILTER_BILINEAR,
++					.blend_mode = WLR_RENDER_BLEND_MODE_NONE,
++				});
++		}
++		bool ok = pass && wlr_render_pass_submit(pass);
++		if (texture) {
++			wlr_texture_destroy(texture);
++		}
++		wlr_buffer_unlock(current);
++		if (!ok) {
++			if (next) {
++				wlr_buffer_unlock(next);
++			}
++			wlr_log(WLR_ERROR, "failed to scale a desktop thumbnail");
++			return NULL;
++		}
++		current = next;
++		cw = w;
++		ch = h;
++	}
++	*box = (struct wlr_fbox){ .width = cw, .height = ch };
++	return current;
++}
++
++/* The strip: a rounded panel with a shadow, the names and the "+" tile */
++static struct lab_data_buffer *
++draw_strip(int width, int height, int thumb_w, int thumb_h, bool with_add)
++{
++	struct theme *theme = rc.theme;
++	float *text = theme->osd_label_text_color;
++	int full_w = width + 2 * SHADOW, full_h = height + 2 * SHADOW;
++	struct lab_data_buffer *buffer = buffer_create_cairo(full_w, full_h,
++		overview->output->wlr_output->scale);
++	if (!buffer) {
++		return NULL;
++	}
++	cairo_t *cairo = cairo_create(buffer->surface);
++
++	/* A soft shadow, a little lower than the strip */
++	for (int i = SHADOW; i > 0; i -= 2) {
++		cairo_set_source_rgba(cairo, 0.055, 0.15, 0.125,
++			0.014 * (SHADOW - i + 2) / 2.0);
++		rounded_rect(cairo, SHADOW - i, SHADOW - i + 8,
++			width + 2 * i, height + 2 * i - 8, STRIP_RADIUS + i);
++		cairo_fill(cairo);
++	}
++
++	rounded_rect(cairo, SHADOW + 0.5, SHADOW + 0.5, width - 1, height - 1,
++		STRIP_RADIUS);
++	float *bg = theme->osd_bg_color;
++	cairo_set_source_rgba(cairo, bg[0], bg[1], bg[2], bg[3] * 0.9);
++	cairo_fill_preserve(cairo);
++	cairo_set_source_rgba(cairo, text[0], text[1], text[2], 0.14);
++	cairo_set_line_width(cairo, 1);
++	cairo_stroke(cairo);
++
++	/* The names under the thumbnails, the current one bold */
++	PangoLayout *layout = pango_cairo_create_layout(cairo);
++	int x = SHADOW + PAD;
++	int label_y = SHADOW + PAD + thumb_h + LABEL_GAP;
++	struct workspace *workspace;
++	wl_list_for_each(workspace, &overview->group->workspaces, link) {
++		bool current = workspace == overview->group->current;
++		PangoFontDescription *desc = font_to_pango_desc(&rc.font_osd);
++		pango_font_description_set_weight(desc,
++			current ? PANGO_WEIGHT_SEMIBOLD : PANGO_WEIGHT_NORMAL);
++		pango_layout_set_font_description(layout, desc);
++		pango_font_description_free(desc);
++		pango_layout_set_width(layout, thumb_w * PANGO_SCALE);
++		pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
++		pango_layout_set_alignment(layout, PANGO_ALIGN_CENTER);
++		pango_layout_set_text(layout, workspace->name, -1);
++		cairo_set_source_rgba(cairo, text[0], text[1], text[2],
++			current ? 1.0 : 0.62);
++		cairo_move_to(cairo, x, label_y);
++		pango_cairo_show_layout(cairo, layout);
++		x += thumb_w + GAP;
++	}
++	g_object_unref(layout);
++
++	/* "+": a dashed tile in the accent colour */
++	if (with_add) {
++		float *a = accent();
++		rounded_rect(cairo, x + 1, SHADOW + PAD + 1, thumb_w - 2,
++			thumb_h - 2, THUMB_RADIUS);
++		cairo_set_source_rgba(cairo, a[0], a[1], a[2], 0.1);
++		cairo_fill_preserve(cairo);
++		cairo_set_source_rgba(cairo, a[0], a[1], a[2], 0.55);
++		cairo_set_line_width(cairo, 2);
++		cairo_set_dash(cairo, (double[]){ 6, 4 }, 2, 0);
++		cairo_stroke(cairo);
++		cairo_set_dash(cairo, NULL, 0, 0);
++		double cx = x + thumb_w / 2.0, cy = SHADOW + PAD + thumb_h / 2.0;
++		double arm = MIN(thumb_h / 5.0, 14);
++		cairo_set_source_rgba(cairo, a[0], a[1], a[2], 0.9);
++		cairo_set_line_width(cairo, 2.5);
++		cairo_set_line_cap(cairo, CAIRO_LINE_CAP_ROUND);
++		cairo_move_to(cairo, cx - arm, cy);
++		cairo_line_to(cairo, cx + arm, cy);
++		cairo_move_to(cairo, cx, cy - arm);
++		cairo_line_to(cairo, cx, cy + arm);
++		cairo_stroke(cairo);
++	}
++
++	cairo_surface_flush(cairo_get_target(cairo));
++	cairo_destroy(cairo);
++	return buffer;
++}
++
++/* The "x" that removes a desktop: a small round button */
++static struct lab_data_buffer *
++draw_remove(void)
++{
++	struct theme *theme = rc.theme;
++	float *text = theme->osd_label_text_color;
++	struct lab_data_buffer *buffer = buffer_create_cairo(REMOVE_SIZE,
++		REMOVE_SIZE, overview->output->wlr_output->scale);
++	if (!buffer) {
++		return NULL;
++	}
++	cairo_t *cairo = cairo_create(buffer->surface);
++	double c = REMOVE_SIZE / 2.0;
++	cairo_arc(cairo, c, c, c - 1, 0, 2 * G_PI);
++	set_cairo_color(cairo, theme->osd_bg_color);
++	cairo_fill_preserve(cairo);
++	cairo_set_source_rgba(cairo, text[0], text[1], text[2], 0.3);
++	cairo_set_line_width(cairo, 1);
++	cairo_stroke(cairo);
++	double arm = 3.5;
++	cairo_set_source_rgba(cairo, text[0], text[1], text[2], 0.85);
++	cairo_set_line_width(cairo, 1.6);
++	cairo_set_line_cap(cairo, CAIRO_LINE_CAP_ROUND);
++	cairo_move_to(cairo, c - arm, c - arm);
++	cairo_line_to(cairo, c + arm, c + arm);
++	cairo_move_to(cairo, c + arm, c - arm);
++	cairo_line_to(cairo, c - arm, c + arm);
++	cairo_stroke(cairo);
++	cairo_surface_flush(cairo_get_target(cairo));
++	cairo_destroy(cairo);
++	return buffer;
++}
++
++static struct overview_item *
++item_create(enum overview_item_kind kind, struct workspace *workspace,
++		struct wlr_scene_tree *parent, int width, int height)
++{
++	struct overview_item *item = znew(*item);
++	item->kind = kind;
++	item->workspace = workspace;
++	item->tree = lab_wlr_scene_tree_create(parent);
++	node_descriptor_create(&item->tree->node, LAB_NODE_OVERVIEW_ITEM,
++		NULL, item);
++	item->hitbox = lab_wlr_scene_rect_create(item->tree, width, height,
++		(float[4]){ 0 });
++	wl_list_append(&overview->items, &item->link);
++	return item;
++}
++
++static void
++add_ring(struct overview_item *item, int width, int height)
++{
++	float none[4] = { 0 };
++	item->glow = lab_wlr_scene_rect_create(item->tree,
++		width + 2 * (RING + GLOW), height + 2 * (RING + GLOW), none);
++	wlr_scene_rect_set_corner_radius(item->glow, THUMB_RADIUS + RING + GLOW);
++	/* Frames, not tiles: the middle is cut out */
++	wlr_scene_rect_set_clipped_region(item->glow, (struct clipped_region){
++		.area = { GLOW, GLOW, width + 2 * RING, height + 2 * RING },
++		.corners = corner_radii_all(THUMB_RADIUS + RING),
++	});
++	wlr_scene_node_set_position(&item->glow->node,
++		-(RING + GLOW), -(RING + GLOW));
++	item->ring = lab_wlr_scene_rect_create(item->tree,
++		width + 2 * RING, height + 2 * RING, none);
++	wlr_scene_rect_set_corner_radius(item->ring, THUMB_RADIUS + RING);
++	wlr_scene_rect_set_clipped_region(item->ring, (struct clipped_region){
++		.area = { RING, RING, width, height },
++		.corners = corner_radii_all(THUMB_RADIUS),
++	});
++	wlr_scene_node_set_position(&item->ring->node, -RING, -RING);
++	wlr_scene_node_set_enabled(&item->glow->node, false);
++	wlr_scene_node_set_enabled(&item->ring->node, false);
++}
++
++static void
++items_destroy(void)
++{
++	struct overview_item *item, *tmp;
++	wl_list_for_each_safe(item, tmp, &overview->items, link) {
++		wl_list_remove(&item->link);
++		free(item);
++	}
++	overview->selected = NULL;
++	overview->hovered = NULL;
++}
++
++static struct overview_item *
++item_for_workspace(struct workspace *workspace)
++{
++	struct overview_item *item;
++	wl_list_for_each(item, &overview->items, link) {
++		if (item->kind == OVERVIEW_ITEM_DESKTOP
++				&& item->workspace == workspace) {
++			return item;
++		}
++	}
++	return NULL;
++}
++
++/* Fit the thumbnails to the output; they keep its proportions */
++static void
++thumb_size(int count, int *thumb_w, int *thumb_h)
++{
++	struct wlr_box *box = &overview->box;
++	int w = box->width * 2 / 15;
++	int max_strip = box->width - 96;
++	if (2 * PAD + count * w + (count - 1) * GAP > max_strip) {
++		w = (max_strip - 2 * PAD - (count - 1) * GAP) / count;
++	}
++	w = MAX(w, 48);
++	*thumb_w = w;
++	*thumb_h = MAX(w * box->height / MAX(box->width, 1), 27);
++}
++
++static void
++build(void)
++{
++	items_destroy();
++	if (overview->strip) {
++		wlr_scene_node_destroy(&overview->strip->node);
++	}
++	overview->strip = lab_wlr_scene_tree_create(overview->tree);
++
++	struct workspace_group *group = overview->group;
++	bool with_add = workspaces_dynamic();
++	bool removable = with_add && wl_list_length(&group->workspaces) > 1;
++	int count = wl_list_length(&group->workspaces) + (with_add ? 1 : 0);
++	int thumb_w, thumb_h;
++	thumb_size(count, &thumb_w, &thumb_h);
++	int text_h = font_height(&rc.font_osd);
++	int width = 2 * PAD + count * thumb_w + (count - 1) * GAP;
++	int height = PAD + thumb_h + LABEL_GAP + text_h + PAD * 3 / 4;
++	overview->strip_x = (overview->box.width - width) / 2;
++
++	struct lab_data_buffer *strip = draw_strip(width, height,
++		thumb_w, thumb_h, with_add);
++	if (strip) {
++		struct wlr_scene_buffer *panel = lab_wlr_scene_buffer_create(
++			overview->strip, &strip->base);
++		wlr_scene_buffer_set_dest_size(panel,
++			strip->logical_width, strip->logical_height);
++		wlr_scene_node_set_position(&panel->node, -SHADOW, -SHADOW);
++		panel->point_accepts_input = reject_input;
++		wlr_buffer_drop(&strip->base);
++	}
++	/* Clicks on the strip between thumbnails keep it open */
++	item_create(OVERVIEW_ITEM_STRIP, NULL, overview->strip, width, height);
++
++	if (!overview->remove_buffer) {
++		overview->remove_buffer = draw_remove();
++	}
++
++	int scale_w = (int)lround(thumb_w * overview->output->wlr_output->scale);
++	int scale_h = (int)lround(thumb_h * overview->output->wlr_output->scale);
++	int x = PAD;
++	struct workspace *workspace;
++	wl_list_for_each(workspace, &group->workspaces, link) {
++		struct overview_item *item = item_create(OVERVIEW_ITEM_DESKTOP,
++			workspace, overview->strip, thumb_w, thumb_h);
++		wlr_scene_node_set_position(&item->tree->node, x, PAD);
++		add_ring(item, thumb_w, thumb_h);
++
++		/* A rotated output would give a rotated snapshot: tiles stay empty */
++		struct wlr_buffer *shot = overview->output->wlr_output->transform
++				== WL_OUTPUT_TRANSFORM_NORMAL
++			? workspace_snapshot(overview->output, workspace) : NULL;
++		struct wlr_fbox thumb_box = { 0 };
++		struct wlr_buffer *thumb = shot
++			? shrink(shot, scale_w, scale_h, &thumb_box) : NULL;
++		if (shot) {
++			wlr_buffer_unlock(shot);
++		}
++		if (thumb) {
++			struct wlr_scene_buffer *image =
++				lab_wlr_scene_buffer_create(item->tree, thumb);
++			wlr_buffer_unlock(thumb);
++			wlr_scene_buffer_set_source_box(image, &thumb_box);
++			wlr_scene_buffer_set_dest_size(image, thumb_w, thumb_h);
++			wlr_scene_buffer_set_corner_radius(image, THUMB_RADIUS);
++			image->point_accepts_input = reject_input;
++		}
++
++		if (removable && overview->remove_buffer) {
++			struct overview_item *remove = item_create(
++				OVERVIEW_ITEM_REMOVE, workspace, item->tree,
++				REMOVE_SIZE, REMOVE_SIZE);
++			struct wlr_scene_buffer *button = lab_wlr_scene_buffer_create(
++				remove->tree, &overview->remove_buffer->base);
++			wlr_scene_buffer_set_dest_size(button, REMOVE_SIZE, REMOVE_SIZE);
++			wlr_scene_node_set_position(&remove->tree->node,
++				-REMOVE_SIZE / 2 + 3, -REMOVE_SIZE / 2 + 3);
++			wlr_scene_node_set_enabled(&remove->tree->node, false);
++			remove->owner = item;
++			item->remove = remove;
++		}
++		x += thumb_w + GAP;
++	}
++	if (with_add) {
++		struct overview_item *item = item_create(OVERVIEW_ITEM_ADD, NULL,
++			overview->strip, thumb_w, thumb_h);
++		wlr_scene_node_set_position(&item->tree->node, x, PAD);
++		add_ring(item, thumb_w, thumb_h);
++	}
++	overview->selected = item_for_workspace(group->current);
++}
++
++static void
++set_buffers_opacity(struct wlr_scene_node *node, float opacity)
++{
++	if (node->type == WLR_SCENE_NODE_BUFFER) {
++		wlr_scene_buffer_set_opacity(wlr_scene_buffer_from_node(node),
++			opacity);
++	} else if (node->type == WLR_SCENE_NODE_TREE) {
++		struct wlr_scene_tree *tree = wlr_scene_tree_from_node(node);
++		struct wlr_scene_node *child;
++		wl_list_for_each(child, &tree->children, link) {
++			set_buffers_opacity(child, opacity);
++		}
++	}
++}
++
++/* Show the state for the current progress, 0 closed to 1 open */
++static void
++apply(void)
++{
++	float p = (float)overview->progress;
++	if (overview->dim) {
++		wlr_scene_buffer_set_opacity(overview->dim, p);
++	}
++
++	wlr_scene_node_set_position(&overview->strip->node, overview->strip_x,
++		TOP - (int)lround((1 - p) * DROP));
++	set_buffers_opacity(&overview->strip->node, p);
++
++	struct overview_item *item;
++	wl_list_for_each(item, &overview->items, link) {
++		if (item->remove) {
++			wlr_scene_node_set_enabled(&item->remove->tree->node,
++				item == overview->hovered && !overview->closing);
++		}
++		if (!item->ring) {
++			continue;
++		}
++		bool on = item == overview->selected;
++		wlr_scene_node_set_enabled(&item->ring->node, on);
++		wlr_scene_node_set_enabled(&item->glow->node, on);
++		if (on) {
++			float color[4];
++			premultiply(accent(), p, color);
++			wlr_scene_rect_set_color(item->ring, color);
++			premultiply(accent(), 0.2f * p, color);
++			wlr_scene_rect_set_color(item->glow, color);
++		}
++	}
++	wlr_output_schedule_frame(overview->output->wlr_output);
++}
++
++static void
++animate(double to)
++{
++	overview->from = overview->progress;
++	overview->to = to;
++	clock_gettime(CLOCK_MONOTONIC, &overview->start);
++	wlr_output_schedule_frame(overview->output->wlr_output);
++}
++
++static void
++destroy(void)
++{
++	items_destroy();
++	wlr_scene_node_destroy(&overview->tree->node);
++	if (overview->remove_buffer) {
++		wlr_buffer_drop(&overview->remove_buffer->base);
++	}
++	zfree(overview);
++	/* The pointer may rest on a window that was under the overview */
++	if (server.input_mode == LAB_INPUT_STATE_PASSTHROUGH) {
++		cursor_update_focus();
++	}
++}
++
++/* While it fades out, nothing of the overview takes the pointer */
++static void
++stop_input(void)
++{
++	struct overview_item *item;
++	wl_list_for_each(item, &overview->items, link) {
++		wlr_scene_node_set_enabled(&item->hitbox->node, false);
++		if (item->ring) {
++			wlr_scene_node_set_enabled(&item->ring->node, false);
++			wlr_scene_node_set_enabled(&item->glow->node, false);
++			item->ring = NULL;
++			item->glow = NULL;
++		}
++	}
++}
++
++static void
++end_input(void)
++{
++	if (server.input_mode != LAB_INPUT_STATE_OVERVIEW) {
++		return;
++	}
++	/* Give focus back, unless the desktop it was on is no longer shown */
++	bool same = overview->group->current == overview->opened_on;
++	seat_focus_override_end(&server.seat, /*restore_focus*/ same);
++	if (!same) {
++		desktop_focus_topmost_view();
++	}
++	cursor_update_focus();
++}
++
++void
++desktop_overview_close(bool animate_out)
++{
++	if (!overview) {
++		return;
++	}
++	end_input();
++	/* Not shown yet (closed before its first frame): nothing to fade */
++	if (!animate_out || overview->progress <= 0) {
++		destroy();
++		return;
++	}
++	if (!overview->closing) {
++		overview->closing = true;
++		overview->hovered = NULL;
++		stop_input();
++		animate(0);
++	}
++}
++
++static bool
++can_open(struct output *output)
++{
++	return output_is_usable(output)
++		&& output->wlr_output->swapchain
++		&& !server.session_lock_manager->locked
++		&& server.input_mode == LAB_INPUT_STATE_PASSTHROUGH;
++}
++
++static void
++overview_open(void)
++{
++	struct output *output = output_nearest_to_cursor();
++	if (!output || !can_open(output)) {
++		return;
++	}
++	overview = znew(*overview);
++	overview->output = output;
++	overview->group = workspaces_group_for_output(output);
++	overview->opened_on = overview->group->current;
++	wl_list_init(&overview->items);
++	wlr_output_layout_get_box(server.output_layout, output->wlr_output,
++		&overview->box);
++
++	/* Over the panel and the windows, under menus and the switcher */
++	overview->tree = lab_wlr_scene_tree_create(&server.scene->tree);
++	wlr_scene_node_place_below(&overview->tree->node, &server.menu_tree->node);
++	wlr_scene_node_set_position(&overview->tree->node,
++		overview->box.x, overview->box.y);
++	struct lab_data_buffer *dim = buffer_create_cairo(1, 1, 1);
++	if (dim) {
++		cairo_t *cairo = cairo_create(dim->surface);
++		cairo_set_source_rgba(cairo, 0.055, 0.15, 0.125, DIM);
++		cairo_paint(cairo);
++		cairo_surface_flush(cairo_get_target(cairo));
++		cairo_destroy(cairo);
++		overview->dim = lab_wlr_scene_buffer_create(overview->tree,
++			&dim->base);
++		wlr_scene_buffer_set_dest_size(overview->dim,
++			overview->box.width, overview->box.height);
++		overview->dim->point_accepts_input = reject_input;
++		wlr_buffer_drop(&dim->base);
++	}
++
++	build();
++	seat_focus_override_begin(&server.seat, LAB_INPUT_STATE_OVERVIEW,
++		LAB_CURSOR_DEFAULT);
++	overview->progress = 0;
++	apply();
++	animate(1);
++}
++
++void
++desktop_overview_toggle(void)
++{
++	if (overview && !overview->closing) {
++		desktop_overview_close(/*animate*/ true);
++		return;
++	}
++	if (overview) {
++		/* Opened again while still fading out */
++		destroy();
++	}
++	overview_open();
++}
++
++bool
++desktop_overview_is_open(void)
++{
++	return overview && !overview->closing;
++}
++
++struct wlr_scene_node *
++desktop_overview_node(void)
++{
++	return overview ? &overview->tree->node : NULL;
++}
++
++void
++desktop_overview_frame(struct output *output)
++{
++	if (!overview || overview->output != output) {
++		return;
++	}
++	if (server.session_lock_manager->locked) {
++		desktop_overview_close(/*animate*/ false);
++		return;
++	}
++	if (overview->closing && overview->progress <= 0) {
++		destroy();
++		return;
++	}
++	if (overview->progress == overview->to) {
++		return;
++	}
++	double length = overview->closing ? CLOSE_MS : OPEN_MS;
++	double x = elapsed_ms(&overview->start) / length;
++	if (x >= 1) {
++		overview->progress = overview->to;
++	} else {
++		overview->progress = overview->from
++			+ (overview->to - overview->from) * workspace_slide_ease(x);
++	}
++	if (overview->closing && overview->progress <= 0) {
++		destroy();
++		return;
++	}
++	apply();
++}
++
++void
++desktop_overview_output_removed(struct output *output)
++{
++	if (overview && overview->output == output) {
++		desktop_overview_close(/*animate*/ false);
++	}
++}
++
++void
++desktop_overview_workspace_destroyed(struct workspace *workspace)
++{
++	if (overview && !overview->busy && workspace->group == overview->group) {
++		desktop_overview_close(/*animate*/ false);
++	}
++}
++
++static void
++go_to(struct workspace *workspace)
++{
++	struct workspace_group *group = overview->group;
++	desktop_overview_close(/*animate*/ true);
++	if (workspace != group->current) {
++		workspaces_switch_to(workspace, /*update_focus*/ true);
++	}
++}
++
++static void
++add_desktop(void)
++{
++	overview->busy = true;
++	struct workspace *workspace = workspaces_add(overview->group);
++	overview->busy = false;
++	if (workspace) {
++		build();
++		overview->selected = item_for_workspace(workspace);
++		apply();
++	}
++}
++
++static void
++remove_desktop(struct workspace *workspace)
++{
++	overview->busy = true;
++	workspaces_remove(workspace);
++	overview->busy = false;
++	build();
++	apply();
++}
++
++static void
++activate(struct overview_item *item)
++{
++	if (!item) {
++		return;
++	}
++	switch (item->kind) {
++	case OVERVIEW_ITEM_DESKTOP:
++		go_to(item->workspace);
++		break;
++	case OVERVIEW_ITEM_ADD:
++		add_desktop();
++		break;
++	case OVERVIEW_ITEM_REMOVE:
++		remove_desktop(item->workspace);
++		break;
++	case OVERVIEW_ITEM_STRIP:
++		break;
++	}
++}
++
++void
++desktop_overview_hover(struct wlr_scene_node *node)
++{
++	if (!overview || overview->closing) {
++		return;
++	}
++	struct overview_item *item = node ? node_overview_item_from_node(node) : NULL;
++	struct overview_item *desktop = item;
++	if (item && item->kind == OVERVIEW_ITEM_REMOVE) {
++		desktop = item->owner;
++	} else if (item && item->kind == OVERVIEW_ITEM_STRIP) {
++		desktop = NULL;
++	}
++	struct overview_item *hovered = desktop
++		&& desktop->kind == OVERVIEW_ITEM_DESKTOP ? desktop : NULL;
++	struct overview_item *selected = desktop ? desktop : overview->selected;
++	if (hovered != overview->hovered || selected != overview->selected) {
++		overview->hovered = hovered;
++		overview->selected = selected;
++		apply();
++	}
++}
++
++void
++desktop_overview_press(void)
++{
++	if (overview) {
++		overview->pressed = true;
++	}
++}
++
++void
++desktop_overview_release(struct wlr_scene_node *node)
++{
++	if (!overview || overview->closing || !overview->pressed) {
++		return;
++	}
++	overview->pressed = false;
++	if (!node) {
++		desktop_overview_close(/*animate*/ true);
++		return;
++	}
++	activate(node_overview_item_from_node(node));
++}
++
++static void
++select_step(bool forward)
++{
++	struct overview_item *item = overview->selected;
++	struct wl_list *link = item ? &item->link : &overview->items;
++	do {
++		link = forward ? link->next : link->prev;
++		if (link == &overview->items) {
++			return;
++		}
++		item = wl_container_of(link, item, link);
++	} while (item->kind == OVERVIEW_ITEM_REMOVE
++		|| item->kind == OVERVIEW_ITEM_STRIP);
++	overview->selected = item;
++	apply();
++}
++
++bool
++desktop_overview_key(xkb_keysym_t sym)
++{
++	if (!overview || overview->closing) {
++		return false;
++	}
++	switch (sym) {
++	case XKB_KEY_Left:
++		select_step(/*forward*/ false);
++		return true;
++	case XKB_KEY_Right:
++		select_step(/*forward*/ true);
++		return true;
++	case XKB_KEY_Return:
++	case XKB_KEY_KP_Enter:
++	case XKB_KEY_space:
++		activate(overview->selected);
++		return true;
++	case XKB_KEY_Escape:
++		desktop_overview_close(/*animate*/ true);
++		return true;
++	default:
++		return false;
++	}
++}
+diff --git a/src/desktop.c b/src/desktop.c
+index a73fad1..5c4c1d6 100644
+--- a/src/desktop.c
++++ b/src/desktop.c
+@@ -390,6 +390,11 @@ get_cursor_context(void)
+ 				ret.node = node;
+ 				ret.type = LAB_NODE_CYCLE_OSD_ITEM;
+ 				return ret;
++			case LAB_NODE_OVERVIEW_ITEM:
++				/* The nearest item of the desktop overview */
++				ret.node = node;
++				ret.type = LAB_NODE_OVERVIEW_ITEM;
++				return ret;
+ 			case LAB_NODE_BUTTON_FIRST...LAB_NODE_BUTTON_LAST:
+ 			case LAB_NODE_SSD_ROOT:
+ 			case LAB_NODE_TITLE:
+diff --git a/src/input/cursor.c b/src/input/cursor.c
+index 717bf6a..4ed8d86 100644
+--- a/src/input/cursor.c
++++ b/src/input/cursor.c
+@@ -21,6 +21,7 @@
+ #include "common/mem.h"
+ #include "config/mousebind.h"
+ #include "config/rcxml.h"
++#include "desktop-overview.h"
+ #include "cycle.h"
+ #include "dnd.h"
+ #include "idle.h"
+@@ -639,6 +640,13 @@ cursor_process_motion(uint32_t time, double *sx, double *sy)
+ 	struct cursor_context ctx = get_cursor_context();
+ 	struct seat *seat = &server.seat;
+ 
++	if (server.input_mode == LAB_INPUT_STATE_OVERVIEW) {
++		desktop_overview_hover(ctx.type == LAB_NODE_OVERVIEW_ITEM
++			? ctx.node : NULL);
++		cursor_set(seat, LAB_CURSOR_DEFAULT);
++		return false;
++	}
++
+ 	if (ctx.type == LAB_NODE_MENUITEM) {
+ 		menu_process_cursor_motion(ctx.node);
+ 		cursor_set(&server.seat, LAB_CURSOR_DEFAULT);
+@@ -1192,6 +1200,12 @@ cursor_process_button_press(struct seat *seat, uint32_t button, uint32_t time_ms
+ 		return false;
+ 	}
+ 
++	if (server.input_mode == LAB_INPUT_STATE_OVERVIEW) {
++		desktop_overview_press();
++		lab_set_add(&seat->bound_buttons, button);
++		return false;
++	}
++
+ 	/*
+ 	 * On press, set focus to a non-view surface that wants it.
+ 	 * Action processing does not run for these surfaces and thus
+@@ -1268,6 +1282,11 @@ cursor_process_button_release(struct seat *seat, uint32_t button,
+ 		}
+ 		return notify;
+ 	}
++	if (server.input_mode == LAB_INPUT_STATE_OVERVIEW) {
++		desktop_overview_release(ctx.type == LAB_NODE_OVERVIEW_ITEM
++			? ctx.node : NULL);
++		return notify;
++	}
+ 
+ 	if (server.input_mode != LAB_INPUT_STATE_PASSTHROUGH) {
+ 		return notify;
+@@ -1402,6 +1421,10 @@ static bool
+ process_cursor_axis(enum wl_pointer_axis orientation,
+ 		double delta, double delta_discrete)
+ {
++	if (server.input_mode == LAB_INPUT_STATE_OVERVIEW) {
++		/* The wheel does not switch desktops under the overview */
++		return false;
++	}
+ 	struct cursor_context ctx = get_cursor_context();
+ 	uint32_t modifiers = keyboard_get_all_modifiers(&server.seat);
+ 
+diff --git a/src/input/keyboard.c b/src/input/keyboard.c
+index 78dfbb4..6ca8813 100644
+--- a/src/input/keyboard.c
++++ b/src/input/keyboard.c
+@@ -11,6 +11,7 @@
+ #include "common/macros.h"
+ #include "config/keybind.h"
+ #include "config/rcxml.h"
++#include "desktop-overview.h"
+ #include "cycle.h"
+ #include "idle.h"
+ #include "input/ime.h"
+@@ -542,6 +543,19 @@ handle_compositor_keybindings(struct keyboard *keyboard,
+ 				key_state_store_pressed_key_as_bound(event->keycode);
+ 				return LAB_KEY_HANDLED_TRUE;
+ 			}
++		} else if (server.input_mode == LAB_INPUT_STATE_OVERVIEW) {
++			/*
++			 * Plain keys belong to the overview (Caps and Num Lock aside),
++			 * keys with modifiers to keybinds; nothing reaches clients
++			 */
++			key_state_store_pressed_key_as_bound(event->keycode);
++			bool plain = !(keyinfo.modifiers
++				& ~(WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2));
++			for (int i = 0; plain && i < keyinfo.translated.nr_syms; i++) {
++				if (desktop_overview_key(keyinfo.translated.syms[i])) {
++					return LAB_KEY_HANDLED_TRUE;
++				}
++			}
+ 		}
+ 	}
+ 
+@@ -556,12 +570,20 @@ handle_compositor_keybindings(struct keyboard *keyboard,
+ 		 * 'pressed-sent' keys to the new surface.
+ 		 */
+ 		key_state_store_pressed_key_as_bound(event->keycode);
++		if (server.input_mode == LAB_INPUT_STATE_OVERVIEW
++				&& !actions_contain_desktop_overview(&cur_keybind->actions)) {
++			/* Any other keybind leaves the overview and runs */
++			desktop_overview_close(/*animate*/ true);
++		}
+ 		if (!cur_keybind->on_release) {
+ 			actions_run(NULL, &cur_keybind->actions, NULL);
+ 		}
+ 		return LAB_KEY_HANDLED_TRUE;
+ 	}
+ 
++	if (!locked && server.input_mode == LAB_INPUT_STATE_OVERVIEW) {
++		return LAB_KEY_HANDLED_TRUE;
++	}
+ 	return LAB_KEY_HANDLED_FALSE;
+ }
+ 
+@@ -655,8 +677,11 @@ handle_key(struct wl_listener *listener, void *data)
+ 		 * Super_L) because it is only for our own internal use with
+ 		 * keybinds and it messes up modifier-onRelease-keybinds.
+ 		 */
++		/* A held key does not open and close the overview over and over */
+ 		if (!is_modifier(keyboard->wlr_keyboard, event->keycode)
+-				&& event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
++				&& event->state == WL_KEYBOARD_KEY_STATE_PRESSED
++				&& !(cur_keybind && actions_contain_desktop_overview(
++					&cur_keybind->actions))) {
+ 			start_keybind_repeat(keyboard, event);
+ 		}
+ 	} else if (!input_method_keyboard_grab_forward_key(keyboard, event)) {
+diff --git a/src/meson.build b/src/meson.build
+index f3e9462..66ec9de 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -32,6 +32,7 @@ labwc_sources = files(
+   'view-impl-common.c',
+   'window-rules.c',
+   'workspace-slide.c',
++  'desktop-overview.c',
+   'workspaces.c',
+   'xdg.c',
+   'xdg-popup.c',
+diff --git a/src/node.c b/src/node.c
+index c7ffd40..40c9bc8 100644
+--- a/src/node.c
++++ b/src/node.c
+@@ -68,6 +68,15 @@ node_cycle_osd_item_from_node(struct wlr_scene_node *wlr_scene_node)
+ 	return (struct cycle_osd_item *)node_descriptor->data;
+ }
+ 
++struct overview_item *
++node_overview_item_from_node(struct wlr_scene_node *wlr_scene_node)
++{
++	assert(wlr_scene_node->data);
++	struct node_descriptor *node_descriptor = wlr_scene_node->data;
++	assert(node_descriptor->type == LAB_NODE_OVERVIEW_ITEM);
++	return (struct overview_item *)node_descriptor->data;
++}
++
+ struct ssd_button *
+ node_try_ssd_button_from_node(struct wlr_scene_node *wlr_scene_node)
+ {
+diff --git a/src/output.c b/src/output.c
+index 38cd617..37075a0 100644
+--- a/src/output.c
++++ b/src/output.c
+@@ -38,6 +38,7 @@
+ #include "session-lock.h"
+ #include "view.h"
+ #include "workspace-slide.h"
++#include "desktop-overview.h"
+ #include "workspaces.h"
+ #include "view-fx.h"
+ #include "xwayland.h"
+@@ -284,6 +285,7 @@ handle_output_frame(struct wl_listener *listener, void *data)
+ 	 */
+ 	view_fx_update_all();
+ 	workspace_slide_frame(output);
++	desktop_overview_frame(output);
+ 
+ 	lab_wlr_scene_output_commit(scene_output, pending);
+ 
+@@ -297,6 +299,7 @@ handle_output_destroy(struct wl_listener *listener, void *data)
+ {
+ 	struct output *output = wl_container_of(listener, output, destroy);
+ 	struct seat *seat = &server.seat;
++	desktop_overview_output_removed(output);
+ 	workspaces_output_removed(output);
+ 	regions_evacuate_output(output);
+ 	regions_destroy(seat, &output->regions);
+@@ -1083,6 +1086,8 @@ do_output_layout_change(void)
+ 			wlr_log(WLR_ERROR,
+ 				"wlr_output_manager_v1_set_configuration()");
+ 		}
++		/* Drawn for the old layout: an output may be off or moved */
++		desktop_overview_close(/*animate*/ false);
+ 		output_update_for_layout_change();
+ 		seat_output_layout_changed(&server.seat);
+ 	}
+diff --git a/src/session-lock.c b/src/session-lock.c
+index 21d3e3d..59e17cf 100644
+--- a/src/session-lock.c
++++ b/src/session-lock.c
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+ #define _POSIX_C_SOURCE 200809L
+ #include "session-lock.h"
++#include "desktop-overview.h"
+ #include <assert.h>
+ #include <wlr/types/wlr_output_layout.h>
+ #include <scenefx/types/wlr_scene.h>
+@@ -340,6 +341,8 @@ handle_new_session_lock(struct wl_listener *listener, void *data)
+ 	manager->lock_destroy.notify = handle_lock_destroy;
+ 	wl_signal_add(&lock->events.destroy, &manager->lock_destroy);
+ 
++	/* The lock screen gets the keyboard, not the overview */
++	desktop_overview_close(/*animate*/ false);
+ 	manager->locked = true;
+ 	manager->lock = lock;
+ 	wlr_session_lock_v1_send_locked(lock);
+diff --git a/src/workspace-slide.c b/src/workspace-slide.c
+index e3d3759..78ff9f4 100644
+--- a/src/workspace-slide.c
++++ b/src/workspace-slide.c
+@@ -13,6 +13,7 @@
+ #include "common/macros.h"
+ #include "common/mem.h"
+ #include "common/scene-helpers.h"
++#include "desktop-overview.h"
+ #include "config/rcxml.h"
+ #include "labwc.h"
+ #include "output.h"
+@@ -40,8 +41,8 @@ bezier(double p1, double p2, double t)
+ 	return 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t;
+ }
+ 
+-static double
+-ease(double x)
++double
++workspace_slide_ease(double x)
+ {
+ 	double lo = 0, hi = 1, t = x;
+ 	for (int i = 0; i < 24; i++) {
+@@ -95,8 +96,17 @@ set_enabled(struct wlr_scene_node *node, bool enabled, bool *was)
+ /* The output as it looks without what stays on top while sliding */
+ static struct wlr_buffer *
+ snapshot(struct output *output)
++{
++	return workspace_snapshot(output, NULL);
++}
++
++struct wlr_buffer *
++workspace_snapshot(struct output *output, struct workspace *workspace)
+ {
+ 	struct wlr_output *wlr_output = output->wlr_output;
++	if (!wlr_output->swapchain) {
++		return NULL;
++	}
+ 	struct wlr_swapchain *swapchain = wlr_swapchain_create(server.allocator,
+ 		wlr_output->width, wlr_output->height,
+ 		&wlr_output->swapchain->format);
+@@ -112,12 +122,25 @@ snapshot(struct output *output)
+ 		&server.menu_tree->node,
+ 		&server.cycle_preview_tree->node,
+ 		output->workspace_osd ? &output->workspace_osd->node : NULL,
++		desktop_overview_node(),
++		/* A slide still running is drawn over the workspace trees */
++		output->workspace_slide && output->workspace_slide->tree
++			? &output->workspace_slide->tree->node : NULL,
+ 	};
+ 	bool was[ARRAY_SIZE(hide)] = { 0 };
+ 	for (size_t i = 0; i < ARRAY_SIZE(hide); i++) {
+ 		set_enabled(hide[i], false, &was[i]);
+ 	}
+ 
++	/* Another workspace of the group is shown in place of the current one */
++	struct workspace *current = workspace ? workspace->group->current : NULL;
++	bool swap = current && workspace != current;
++	bool workspace_was = false;
++	if (swap) {
++		wlr_scene_node_set_enabled(&current->tree->node, false);
++		set_enabled(&workspace->tree->node, true, &workspace_was);
++	}
++
+ 	/* A software cursor would be drawn in, and slide along */
+ 	bool cursor_visible[16] = { 0 };
+ 	size_t n = 0;
+@@ -133,13 +156,25 @@ snapshot(struct output *output)
+ 	wlr_output_state_init(&state);
+ 	struct wlr_scene_output_state_options options = { .swapchain = swapchain };
+ 	struct wlr_buffer *buffer = NULL;
++	/*
++	 * Always render into our swapchain: with direct scanout, an output
++	 * covered by one client buffer (the wallpaper of an empty workspace)
++	 * would hand out that buffer itself
++	 */
++	bool scanout = server.scene->WLR_PRIVATE.direct_scanout;
++	server.scene->WLR_PRIVATE.direct_scanout = false;
+ 	if (wlr_scene_output_build_state(output->scene_output, &state, &options)
+ 			&& state.buffer) {
+ 		buffer = wlr_buffer_lock(state.buffer);
+ 	}
++	server.scene->WLR_PRIVATE.direct_scanout = scanout;
+ 	wlr_output_state_finish(&state);
+ 	wlr_swapchain_destroy(swapchain);
+ 
++	if (swap) {
++		wlr_scene_node_set_enabled(&workspace->tree->node, workspace_was);
++		wlr_scene_node_set_enabled(&current->tree->node, true);
++	}
+ 	for (size_t i = 0; i < ARRAY_SIZE(hide); i++) {
+ 		set_enabled(hide[i], was[i], NULL);
+ 	}
+@@ -292,6 +327,6 @@ workspace_slide_frame(struct output *output)
+ 		slide_destroy(output);
+ 		return;
+ 	}
+-	place(slide, ease(x));
++	place(slide, workspace_slide_ease(x));
+ 	wlr_output_schedule_frame(output->wlr_output);
+ }
+diff --git a/src/workspaces.c b/src/workspaces.c
+index 64d873c..da46696 100644
+--- a/src/workspaces.c
++++ b/src/workspaces.c
+@@ -20,6 +20,7 @@
+ #include "common/scene-helpers.h"
+ #include "common/string-helpers.h"
+ #include "config/rcxml.h"
++#include "desktop-overview.h"
+ #include "input/keyboard.h"
+ #include "labwc.h"
+ #include "output.h"
+@@ -480,6 +481,7 @@ add_workspace(struct workspace_group *group, const char *name)
+ static void
+ destroy_workspace(struct workspace *workspace)
+ {
++	desktop_overview_workspace_destroyed(workspace);
+ 	wlr_scene_node_destroy(&workspace->tree->node);
+ 	zfree(workspace->name);
+ 	wl_list_remove(&workspace->link);
+@@ -1133,6 +1135,8 @@ group_reconfigure(struct workspace_group *group)
+ void
+ workspaces_reconfigure(void)
+ {
++	/* Drawn with the old theme and maybe for groups about to change */
++	desktop_overview_close(/*animate*/ false);
+ 	if (rc.workspace_config.per_output != server.workspaces.per_output
+ 			|| rc.workspace_config.dynamic != server.workspaces.dynamic) {
+ 		wlr_log(WLR_ERROR, "<desktops perOutput=\"\" dynamic=\"\"> "

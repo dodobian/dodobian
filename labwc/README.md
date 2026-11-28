@@ -11,6 +11,7 @@ Our patches on top of Labwc releases, one file per patch, each with a DEP-3 head
 | `0003-scenefx-rounded-corners-and-shadows.patch` | round all four window corners and draw soft shadows with SceneFX, for server-side and client-side decorated windows and in window captures; new theme keys `window.{active,inactive}.shadow.offset.{x,y}` |
 | `0004-per-output-and-dynamic-workspaces.patch` | `<desktops perOutput="yes">`: every output has workspaces of its own; `<desktops dynamic="yes">`: the user adds and removes workspaces, as on macOS |
 | `0005-workspace-slide-and-dots.patch` | `<desktops slideTime="500">`: workspaces slide in and out, as on macOS; `<desktops popupStyle="dots">`: the workspace OSD is a pill of dots |
+| `0006-desktop-overview.patch` | `ToggleDesktopOverview`: thumbnails of the output's workspaces to click, add and remove, as Mission Control on macOS |
 
 Upstream Labwc declined SceneFX (labwc/labwc pull request 3751), so the stack is carried here.
 
@@ -41,6 +42,12 @@ output is rendered before and after the switch into buffers of its own, without 
 and the two snapshots slide across it, cropped to the output, on cubic-bezier(0.25, 1, 0.5, 1).
 With `popupStyle="dots"` the workspace OSD is a pill near the bottom: one dot per workspace, the
 current one long, and its name. Windows are frozen during the slide.
+
+**Desktop overview (0006).** An action, `ToggleDesktopOverview`, nothing changes without it. It
+dims the output nearest to the cursor and shows a strip of thumbnails of its workspaces at the top:
+a click goes to one, "+" adds one and the "x" over a hovered thumbnail removes one (with `dynamic`).
+Left, Right and Return work too; Escape, a click beside the strip or any other keybind closes it.
+Thumbnails are snapshots taken when it opens, as for the slide.
 
 **GLES2 is required.** The SceneFX renderer is GLES2 only: a patched Labwc does not start with the
 pixman renderer. Software GLES2 (Mesa llvmpipe) works, which is how `packages/labwc/test.sh`

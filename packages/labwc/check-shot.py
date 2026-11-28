@@ -18,6 +18,8 @@
 #   check-shot.py row <screen.ppm> <y> <split>
 #       Prints where row y is blue, left and right of x = split: "FIRST-LAST" or "-" for each,
 #       e.g. "0-414 -" (workspaces.sh follows a sliding window with it).
+#   check-shot.py luma <screen.ppm> <x> <y>
+#       Prints the brightness of one pixel, 0-255 (workspaces.sh tells a dimmed screen by it).
 import sys
 
 
@@ -140,6 +142,9 @@ if __name__ == "__main__":
         screen(sys.argv[2], int(sys.argv[3]))
     elif mode == "capture" and len(sys.argv) == 5:
         capture(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]))
+    elif mode == "luma" and len(sys.argv) == 5:
+        img = Image(sys.argv[2])
+        print(round(img.luma(int(sys.argv[3]), int(sys.argv[4]))))
     elif mode == "row" and len(sys.argv) == 5:
         img, y, split = Image(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
         xs = [x for x in range(img.width) if img.blue(x, y)]

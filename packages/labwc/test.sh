@@ -14,7 +14,8 @@
 #        (ext-image-copy-capture with a toplevel source), and check-shot.py checks the size and
 #        the rounded corners of each capture;
 #      - labwc exits cleanly;
-#      - workspaces.sh checks workspaces per output and dynamic workspaces (patch 0004).
+#      - workspaces.sh checks workspaces per output and dynamic workspaces (patch 0004), the
+#        slide (0005) and the desktop overview (0006).
 #      Without the device this part is skipped, and says so.
 #   Screenshots go to /test-out when packages/build.sh provides it (build/labwc/test/, also in the
 #   CI artifacts).
@@ -47,7 +48,7 @@ if [ ! -e /dev/udmabuf ]; then
 	exit 0
 fi
 apt-get install -y -qq --no-install-recommends libgl1-mesa-dri libegl-mesa0 grim file foot swaybg \
-	python3-pywayland fonts-dejavu-core wtype wlr-randr >/dev/null
+	python3-pywayland fonts-dejavu-core wtype wlr-randr wlrctl >/dev/null
 
 here=$(dirname "$0")
 run=$(mktemp -d)
