@@ -1,0 +1,49 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 The Dodobian authors
+#
+# themes.sh OUTDIR : build the Chamarel theme directories listed in themes.list into OUTDIR, from
+# the layers brand/tools/theme.py generated (gtk/apps-*.css, gtk/shell-*.css, labwc/frames-*,
+# labwc/shell-*). Run from this package's directory at package build; writes only under OUTDIR.
+set -eu
+
+out=${1:?usage: themes.sh OUTDIR}
+base=/usr/share/themes
+
+n=0
+while read -r theme apps shell; do
+	case $theme in '#'* | '') continue ;; esac
+	n=$((n + 1))
+	case $apps in light) adw='adw-gtk3' ;; night) adw='adw-gtk3-dark' ;; *) echo "themes.list: $theme: apps is $apps" >&2; exit 1 ;; esac
+	case $shell in light | night) ;; *) echo "themes.list: $theme: shell is $shell" >&2; exit 1 ;; esac
+	d=$out/$theme
+	mkdir -p "$d/gtk-3.0" "$d/gtk-4.0" "$d/labwc"
+
+	cat > "$d/index.theme" <<-THEME
+	[Desktop Entry]
+	Type=X-GNOME-Metatheme
+	Name=$theme
+	Comment=The Dodo desktop theme: $apps applications, $shell panels and menus
+	Encoding=UTF-8
+
+	[X-GNOME-Metatheme]
+	GtkTheme=$theme
+	THEME
+
+	cp "gtk/apps-$apps.css" "$d/gtk-3.0/apps.css"
+	cp "gtk/shell-$shell.css" "$d/gtk-3.0/shell.css"
+	printf '@import url("file://%s/%s/gtk-3.0/gtk.css");\n@import url("apps.css");\n@import url("shell.css");\n' \
+		"$base" "$adw" > "$d/gtk-3.0/gtk.css"
+	# GTK 4 has no panel of ours, so only the applications' colours.
+	cp "gtk/apps-$apps.css" "$d/gtk-4.0/apps.css"
+	printf '@import url("file://%s/%s/gtk-4.0/gtk.css");\n@import url("apps.css");\n' \
+		"$base" "$adw" > "$d/gtk-4.0/gtk.css"
+
+	cat "labwc/frames-$apps" "labwc/shell-$shell" > "$d/labwc/themerc"
+	# The title-bar buttons: one generated file holds them all, each after an "@file NAME" line.
+	awk -v dir="$d/labwc" '
+		/^@file / { f = $2; if (f !~ /^[a-z_-]+\.svg$/) { print "buttons: bad name " f > "/dev/stderr"; exit 1 }; f = dir "/" f; next }
+		f != "" { print > f }
+	' "labwc/buttons-$apps"
+done < themes.list
+[ "$n" -gt 0 ] || { echo "themes.sh: no theme in themes.list" >&2; exit 1; }

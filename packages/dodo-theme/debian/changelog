@@ -1,3 +1,12 @@
+dodo-theme (0.5.0) unstable; urgency=medium
+
+  * The theme moves out to the Chamarel packages (chamarel-gtk-theme and
+    chamarel-labwc-theme), which dodo-theme now depends on; the labwc
+    theme named Dodo is gone.
+  * The Bibata cursors come with the Dodo look.
+
+ -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Sun, 29 Nov 2026 16:00:00 +0400
+
 dodo-theme (0.4.0) unstable; urgency=medium
 
   * The Dodo look of xfce4-terminal, "Night lagoon": JetBrains Mono NL

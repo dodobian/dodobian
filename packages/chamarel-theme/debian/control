@@ -1,0 +1,36 @@
+Source: chamarel-theme
+Section: x11
+Priority: optional
+Maintainer: dmitrax <4255553+dmitrax@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.2
+Homepage: https://github.com/dodobian/dodobian
+Vcs-Browser: https://github.com/dodobian/dodobian/tree/main/packages/chamarel-theme
+Vcs-Git: https://github.com/dodobian/dodobian.git
+Rules-Requires-Root: no
+
+Package: chamarel-gtk-theme
+Architecture: all
+Multi-Arch: foreign
+Depends: ${misc:Depends}, adw-gtk3
+Description: Chamarel theme for GTK 3 and GTK 4
+ Chamarel is the visual style of the Dodo desktop, in the colours of the
+ "Mauritius" palette: palm title bars, linen windows and a lime selection.
+ Three variants: Chamarel, dark panels and menus over light windows;
+ Chamarel-Night, all dark; and Chamarel-Day, all light.
+ .
+ Built on adw-gtk3, so GTK 3 applications look like libadwaita ones.
+ Select it as the GTK theme (gtk-theme).
+
+Package: chamarel-labwc-theme
+Architecture: all
+Multi-Arch: foreign
+Depends: ${misc:Depends}
+Recommends: labwc
+Description: Chamarel theme for the labwc compositor
+ Window frames, menus and on-screen displays of the Chamarel style for
+ labwc: palm title bars with the title beside the application icon, a
+ close button in the hibiscus colour, rounded corners and soft shadows.
+ Variants Chamarel, Chamarel-Night and Chamarel-Day.
+ .
+ Select it in labwc's rc.xml (<theme><name>Chamarel</name>).

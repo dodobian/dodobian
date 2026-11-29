@@ -1,0 +1,16 @@
+chamarel-theme (0.1.0) unstable; urgency=medium
+
+  * Chamarel, the visual style of the Dodo desktop, in its own packages so
+    it can be installed on its own: chamarel-gtk-theme (GTK 3 and GTK 4, on
+    adw-gtk3) and chamarel-labwc-theme (window frames, menus, OSDs). Three
+    variants: Chamarel, dark panels and menus over light windows, the
+    default; Chamarel-Night, all dark; Chamarel-Day, all light.
+  * Palm title bars with white text set left beside the application icon,
+    a close button in the hibiscus colour and plain minimize and maximize
+    symbols, all SVG; inactive title bars a quiet tint of the active one.
+  * Inside windows: sidebars in their own sage tone, the location bar a
+    light pill, and a lime selection everywhere, with palm for actions.
+  * The panels and the Applications menu get their own style; the terminal
+    text keeps off the window edge.
+
+ -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Sun, 29 Nov 2026 16:00:00 +0400

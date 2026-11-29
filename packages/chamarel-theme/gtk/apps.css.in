@@ -1,0 +1,65 @@
+/* Chamarel GTK colours of applications (the apps layer), on top of adw-gtk3. SPDX-License-Identifier: GPL-2.0-or-later */
+/* adw-gtk3 paints with these named colours; redefining them after its import recolours GTK 3 and
+   plain GTK 4 applications alike. libadwaita applications keep their own style and only follow the
+   accent colour and the light or dark scheme. */
+@define-color accent_bg_color @@primary@@;
+@define-color accent_fg_color @@on-primary@@;
+@define-color accent_color @@primary@@;
+@define-color destructive_bg_color @@danger@@;
+@define-color destructive_color @@danger@@;
+@define-color window_bg_color @@win@@;
+@define-color window_fg_color @@text@@;
+@define-color view_bg_color @@view@@;
+@define-color view_fg_color @@text@@;
+@define-color headerbar_bg_color @@title-on@@;
+@define-color headerbar_backdrop_color @@title@@;
+@define-color headerbar_fg_color @@title-fg@@;
+@define-color headerbar_border_color @@border@@;
+@define-color sidebar_bg_color @@side@@;
+@define-color sidebar_backdrop_color @@title@@;
+@define-color sidebar_fg_color @@text@@;
+@define-color sidebar_border_color @@border@@;
+@define-color popover_bg_color @@win@@;
+@define-color popover_fg_color @@text@@;
+@define-color dialog_bg_color @@win@@;
+@define-color dialog_fg_color @@text@@;
+/* Selection is the lime role everywhere, the action accent stays palm: adw-gtk3 ties the
+   selection colours to the accent, and widgets that read them by name (Thunar's icon view)
+   would draw selected items in dark palm. */
+@define-color theme_selected_bg_color @@sel@@;
+@define-color theme_selected_fg_color @@sel-fg@@;
+@define-color theme_unfocused_selected_bg_color @@sel@@;
+@define-color theme_unfocused_selected_fg_color @@sel-fg@@;
+
+/* Title bars drawn by the applications themselves follow the labwc ones: the inactive one is
+   quiet, so its text takes the quiet colour instead of the active title's. */
+headerbar:backdrop, headerbar:backdrop label, headerbar:backdrop image,
+.titlebar:backdrop, .titlebar:backdrop label, .titlebar:backdrop image { color: @@title-fg-off@@; }
+
+/* Inside a window the parts read apart, as in the references: the sidebar in its own tone,
+   the menu and tool bars in the window's, the content lightest, the location bar a pill.
+   GtkPlacesSidebar draws its list in the content colour unless told otherwise. */
+placessidebar, placessidebar list, placessidebar row:not(:selected),
+.sidebar, .sidebar list, .navigation-sidebar,
+.sidebar treeview.view, .sidebar viewport { background-color: @@side@@; }
+menubar, toolbar, .toolbar, .primary-toolbar { background-color: @@win@@; }
+/* The location bar: a light pill with a thin border, and a thin lime ring when typing in it,
+   not adw-gtk3's heavy accent ring. */
+.path-bar-box entry, toolbar entry, .location-bar entry {
+  background-color: @@view@@; border: 1px solid @@border@@; border-radius: 8px; box-shadow: none; }
+.path-bar-box entry:focus, toolbar entry:focus, .location-bar entry:focus {
+  border-color: @@sel-border@@; box-shadow: none; outline: none; }
+
+/* The accent inside windows: the selected place in a sidebar, a selected row or item and a
+   toggle that is on take the lime selection, as in the references; adw-gtk3 would
+   draw them in a faint tint of the text colour. */
+placessidebar row:selected, .sidebar row:selected, .navigation-sidebar row:selected,
+treeview.view:selected, iconview:selected, .view:selected, list row:selected, flowboxchild:selected,
+.view:selected:focus, iconview:selected:focus, .view text:selected, iconview text:selected,
+button.toggle:checked, .linked > button:checked, toolbar button:checked {
+  background-color: @@sel@@; color: @@sel-fg@@; }
+placessidebar row:selected label, placessidebar row:selected image,
+.sidebar row:selected label, .sidebar row:selected image { color: @@sel-fg@@; }
+
+/* The terminal's text keeps off the window edge. */
+vte-terminal { padding: 6px 10px; }

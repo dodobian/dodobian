@@ -11,13 +11,13 @@ Rules-Requires-Root: no
 
 Package: dodo-theme
 Architecture: all
-Depends: ${misc:Depends}
+Depends: ${misc:Depends}, chamarel-gtk-theme, chamarel-labwc-theme, bibata-cursor-theme
 Recommends: labwc, waybar
-Description: Dodo look: labwc theme, Waybar style, wallpaper and marks
- The "Mauritius" look of the Dodo desktop: a labwc window theme named
- Dodo (rounded title bars, soft shadows), a Waybar stylesheet, the lagoon
- wallpaper and the Dodo marks used by the panel.
+Description: Dodo look: the Chamarel style, wallpaper, marks and terminal colours
+ What makes the Dodo desktop look like itself: it brings the Chamarel
+ style (GTK and labwc themes) and the Bibata cursors, and ships the lagoon
+ wallpaper, the Dodo marks used by the panel, the "Night lagoon" colours
+ of xfce4-terminal and a Waybar stylesheet.
  .
- Files only: nothing is enabled for existing users. Select the theme in
- labwc's rc.xml (<theme><name>Dodo</name>) and point Waybar at
- /usr/share/dodo/waybar/style.css.
+ Files only: nothing is enabled for existing users; the Dodo session
+ (dodo-session) selects all of it.
