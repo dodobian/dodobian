@@ -103,6 +103,8 @@ docker run --rm -v "$root:/src:ro" -v "$out:/out" -e PKG="$pkg" -e KIND="$kind" 
         jq empty "$f" || { echo "invalid JSON: $f" >&2; bad=1; }
       done
       [ "$bad" = 0 ]
+      # Most of our packages need only debhelper, but one may build something (dodo-theme: Pillow).
+      apt-get build-dep -y -qq ./ >/dev/null
     elif [ "$KIND" = upstream ]; then
       apt-get install -y -qq --no-install-recommends dpkg-dev >/dev/null
       cp /out/*.orig.tar.* /work/
