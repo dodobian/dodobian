@@ -1,0 +1,6 @@
+adw-gtk3 (6.5-0dodobian1) unstable; urgency=medium
+
+  * Package upstream release 6.5 for the Dodobian archive: adw-gtk3 is not
+    in Debian. The base of the Chamarel GTK theme of the Dodo desktop.
+
+ -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Sun, 29 Nov 2026 14:00:00 +0400

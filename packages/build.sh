@@ -9,8 +9,12 @@
 #         test/ with what the package test leaves to look at).
 # Needs docker; installs nothing on the host. Any failed check fails the build.
 #
-# Two kinds of package:
+# Three kinds of package:
 #   packages/<package>/debian/  our own package, built from this directory
+#   packages/<package>/upstream a project that is not in Debian, packaged by us: the file names the
+#                               release tarball (url) and its sha256; it is fetched and checked on
+#                               the host before the build, and our debian/ goes on top. The upstream
+#                               version is the debian/changelog version up to its last "-".
 #   packages/<package>/series   a Debian package rebuilt with our patches: the source comes from
 #                               the archive, the patches listed in series are added to its quilt
 #                               stack, and the version gets "+dodobian<N>" (N from the file revision).
@@ -32,7 +36,8 @@ set -eu
 pkg=${1:?usage: packages/build.sh <package>}
 root=$(cd "$(dirname "$0")/.." && pwd)
 dir="$root/packages/$pkg"
-if [ -d "$dir/debian" ]; then kind=own
+if [ -f "$dir/upstream" ]; then kind=upstream
+elif [ -d "$dir/debian" ]; then kind=own
 elif [ -f "$dir/series" ]; then kind=patched
 else echo "no such package: $pkg" >&2; exit 1
 fi
@@ -44,7 +49,33 @@ image=${DODOBIAN_BUILD_IMAGE:-debian:forky@sha256:f3671d5a279b1ae356c7318ce6cdb8
 
 # Theme files are generated from brand/palette.json: refuse to build from stale or hand-edited ones.
 python3 "$root/brand/tools/theme.py" --check
-
+if [ "$kind" = upstream ]; then
+  echo "--- fetch"
+  for t in curl sha256sum; do
+    command -v "$t" >/dev/null || { echo "build.sh: $t is missing: could not fetch and check the upstream release" >&2; exit 2; }
+  done
+  # Exactly one url and one sha256 line: a second url left behind on a release bump must not pass.
+  for k in url sha256; do
+    rc=0; n=$(grep -c "^$k " "$dir/upstream") || rc=$?
+    [ "$rc" -le 1 ] || { echo "build.sh: could not read $dir/upstream" >&2; exit 2; }
+    [ "$n" = 1 ] || { echo "$dir/upstream: needs exactly one '$k' line, has $n" >&2; exit 1; }
+  done
+  url=$(sed -n 's/^url //p' "$dir/upstream")
+  sum=$(sed -n 's/^sha256 //p' "$dir/upstream")
+  case $url in https://*) ;; *) echo "$dir/upstream: url must start with https://, is: $url" >&2; exit 1 ;; esac
+  case $sum in *[!0-9a-f]* | '') echo "$dir/upstream: sha256 must be 64 hex digits" >&2; exit 1 ;; esac
+  [ ${#sum} = 64 ] || { echo "$dir/upstream: sha256 must be 64 hex digits" >&2; exit 1; }
+  ver=$(sed -n '1s/^[^ ]* (\([^)]*\)).*/\1/p' "$dir/debian/changelog")
+  uver=${ver%-*}
+  case $uver in '' | *[!0-9A-Za-z.+~]*) echo "$dir/debian/changelog: no upstream version in '$ver'" >&2; exit 1 ;; esac
+  # The url names the release the changelog names: a url bumped without a changelog entry would
+  # build new content under the old version, the same file name in the archive with other bytes.
+  case $url in *"$uver"*) ;; *) echo "$dir/upstream: url does not name version $uver of debian/changelog" >&2; exit 1 ;; esac
+  case $url in *.tar.gz) ext=gz ;; *.tar.xz) ext=xz ;; *) echo "$dir/upstream: url is not a .tar.gz or .tar.xz" >&2; exit 1 ;; esac
+  orig="$out/${pkg}_${uver}.orig.tar.$ext"
+  curl -fsSL --proto '=https' --max-time 300 -o "$orig" "$url"
+  echo "$sum  $orig" | sha256sum -c --quiet - || { echo "$url: sha256 differs from $dir/upstream" >&2; rm -f "$orig"; exit 1; }
+fi
 echo "--- build"
 docker run --rm -v "$root:/src:ro" -v "$out:/out" -e PKG="$pkg" -e KIND="$kind" \
   -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" "$image" sh -euc '
@@ -72,6 +103,15 @@ docker run --rm -v "$root:/src:ro" -v "$out:/out" -e PKG="$pkg" -e KIND="$kind" 
         jq empty "$f" || { echo "invalid JSON: $f" >&2; bad=1; }
       done
       [ "$bad" = 0 ]
+    elif [ "$KIND" = upstream ]; then
+      apt-get install -y -qq --no-install-recommends dpkg-dev >/dev/null
+      cp /out/*.orig.tar.* /work/
+      mkdir "/work/$PKG" && tar xf /work/*.orig.tar.* -C "/work/$PKG" --strip-components=1
+      # Our packaging only: an upstream that ships its own debian/ would quietly win over ours.
+      [ ! -e "/work/$PKG/debian" ] || { echo "the upstream release has its own debian/: refusing to mix it with ours" >&2; exit 1; }
+      cp -a "/src/packages/$PKG/debian" "/work/$PKG/debian"
+      cd "/work/$PKG"
+      apt-get build-dep -y -qq ./ >/dev/null
     else
       apt-get install -y -qq --no-install-recommends dpkg-dev >/dev/null
       apt-get source -qq "$PKG" >/dev/null

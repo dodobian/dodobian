@@ -1,0 +1,5 @@
+# The upstream release this package builds, fetched and checked by packages/build.sh before the
+# build. The project is not in Debian; our debian/ directory packages it. A new release: change
+# both lines and add a debian/changelog entry with the new version.
+url https://github.com/lassekongo83/adw-gtk3/archive/refs/tags/v6.5.tar.gz
+sha256 fc9fc3b3e89d90d9a0e38bae05445ce9e65faf47acea3ac658e5f42566def473

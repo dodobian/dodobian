@@ -1,0 +1,22 @@
+Source: adw-gtk3
+Section: x11
+Priority: optional
+Maintainer: dmitrax <4255553+dmitrax@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), meson, dart-sass
+Standards-Version: 4.7.2
+Homepage: https://github.com/lassekongo83/adw-gtk3
+Vcs-Browser: https://github.com/dodobian/dodobian/tree/main/packages/adw-gtk3
+Vcs-Git: https://github.com/dodobian/dodobian.git
+Rules-Requires-Root: no
+
+Package: adw-gtk3
+Architecture: all
+Multi-Arch: foreign
+Depends: ${misc:Depends}
+Description: libadwaita look for GTK 3 applications
+ The style of libadwaita, the GNOME library most new GTK 4 applications
+ use, ported to GTK 3, so that GTK 3 and GTK 4 applications look alike.
+ Ships the GTK themes adw-gtk3 and adw-gtk3-dark, for GTK 3 and GTK 4.
+ .
+ Its colours are named colours that a theme built on top of it can
+ redefine; the Chamarel theme of the Dodo desktop does.
