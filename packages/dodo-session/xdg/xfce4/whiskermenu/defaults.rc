@@ -6,8 +6,8 @@
 # property in the user's channel, and Whisker reads a value that is not of its type as its own
 # built-in default, so only this file changes what Whisker falls back to.
 #
-# Applications: the swirl d and a title. Of its buttons only log out, restart, shut down and suspend
-# stay, through dodo-session; there is no xfce4-session, no locker yet and no user switching.
+# Applications: the swirl d and a title. Of its buttons only lock, log out, restart, shut down and
+# suspend stay, through dodo-session; there is no xfce4-session and no user switching.
 button-title=Applications
 show-button-title=true
 button-icon=/usr/share/dodo/brand/dmark-swirl.svg
@@ -15,16 +15,17 @@ show-button-icon=true
 # Categories on the left of the applications (Whisker puts them on the right by default).
 position-categories-alternate=true
 favorites=thunar.desktop,xfce4-terminal.desktop,firefox-esr.desktop
+command-lockscreen=/usr/libexec/dodo-session/power lock
 command-logoutuser=/usr/libexec/dodo-session/power logout
 command-restart=/usr/libexec/dodo-session/power reboot
 command-shutdown=/usr/libexec/dodo-session/power poweroff
 command-suspend=/usr/libexec/dodo-session/power suspend
+show-command-lockscreen=true
 show-command-logoutuser=true
 show-command-restart=true
 show-command-shutdown=true
 show-command-suspend=true
 show-command-logout=false
-show-command-lockscreen=false
 show-command-switchuser=false
 show-command-hibernate=false
 show-command-settings=false

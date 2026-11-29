@@ -16,7 +16,14 @@
 #   - the Whisker menu settings are in its defaults.rc, show only the buttons we run, and none of
 #     them is in the panel layout, where Whisker would read past them;
 #   - the gschema override compiles, and the GTK theme, cursor, labwc theme and menu icon it names
-#     are installed.
+#     are installed;
+#   - the lock screen: gtklock locks the headless session with our config (found through
+#     XDG_CONFIG_DIRS, as at login) and reports no failed module, style or layout; the files the
+#     config names exist, the layout keeps every id gtklock looks up, dodo-idle.service is in the
+#     session target, runs the lock script and spares a running gtklock, and Super+L and the Lock
+#     button lock the session through power lock;
+#   - the lock script: it leaves an existing lock alone, returns only once gtklock has locked, and
+#     gives the password field to the primary monitor.
 apt-get install -y -qq --no-install-recommends libxml2-utils libglib2.0-bin >/dev/null
 
 echo "scripts"
@@ -29,9 +36,20 @@ mkdir -p "$run/xdg" "$run/home/.config/dodo" "$run/home/.config/labwc" "$run/sna
 chmod 700 "$run/xdg"
 printf 'primary = HEADLESS-2\npinned = HEADLESS-1\n' > "$run/home/.config/dodo/session.conf"
 # The user's autostart (read after ours): keep the login-time layer, leave.
+# Then lock the screen as the session does (the lock script, our config through XDG_CONFIG_DIRS):
+# once, which returns only when locked, and again, which must leave that lock alone. Keep a picture
+# of the lock screen for a human, and leave.
 cat > "$run/home/.config/labwc/autostart" <<EOF
 sleep 2
 cp -r "\$XDG_RUNTIME_DIR/dodo" $run/snap/
+/usr/libexec/dodo-session/lock > $run/gtklock.log 2>&1 && touch $run/lock1
+[ -e "\$XDG_RUNTIME_DIR/dodo-locked" ] && touch $run/held1
+pgrep -x gtklock > $run/pids1
+tr '\\0' ' ' < /proc/\$(pgrep -x gtklock)/cmdline > $run/gtklock-args
+/usr/libexec/dodo-session/lock >> $run/gtklock.log 2>&1 && touch $run/lock2
+pgrep -x gtklock > $run/pids2
+sleep 1; [ -d /test-out ] && grim /test-out/lock-screen.png
+pkill -x gtklock
 labwc --exit
 EOF
 
@@ -71,10 +89,10 @@ grep -q 'value="/usr/share/dodo/panel/dodo-screenshot.desktop"' "$p"
 echo "whisker"
 ! grep -q -e show-command- -e button-title "$p" || { echo "Whisker settings in the panel layout"; exit 1; }
 w=/usr/share/dodo/xdg/xfce4/whiskermenu/defaults.rc
-for c in logout lockscreen switchuser hibernate settings menueditor profile; do
+for c in logout switchuser hibernate settings menueditor profile; do
 	grep -qx "show-command-$c=false" "$w" || { echo "Whisker shows $c"; exit 1; }
 done
-for c in logoutuser restart shutdown suspend; do
+for c in lockscreen logoutuser restart shutdown suspend; do
 	grep -qx "show-command-$c=true" "$w" || { echo "Whisker hides $c"; exit 1; }
 	cmd=$(sed -n "s/^command-$c=//p" "$w")
 	[ -x "${cmd%% *}" ] || { echo "Whisker $c runs a missing program: $cmd"; exit 1; }
@@ -94,6 +112,53 @@ l=$(sed -n 's#.*<name>\(.*\)</name>.*#\1#p' /usr/share/dodo/xdg/labwc/rc.xml | h
 [ -s "/usr/share/themes/$l/labwc/themerc" ] || { echo "the labwc theme '$l' is not installed"; exit 1; }
 i=$(sed -n 's/^button-icon=//p' "$w")
 [ -s "$i" ] || { echo "the Applications button icon $i is missing"; exit 1; }
+echo "lock"
+cat "$run/gtklock.log"
+[ -e "$run/lock1" ] || { echo "the lock script did not lock the session"; exit 1; }
+[ -e "$run/held1" ] || { echo "the lock script returned before the screen was locked"; exit 1; }
+[ "$(wc -l < "$run/pids1")" = 1 ] || { echo "the lock script left $(wc -l < "$run/pids1") gtklock running"; exit 1; }
+[ -e "$run/lock2" ] || { echo "the lock script fails when the screen is already locked"; exit 1; }
+cmp -s "$run/pids1" "$run/pids2" || { echo "the lock script started a second gtklock over a lock"; exit 1; }
+# The password field on the primary monitor: primary = HEADLESS-2 in the session.conf above.
+grep -q -- "--monitor-priority HEADLESS-2 " "$run/gtklock-args" \
+	|| { echo "gtklock does not put the password field on the primary monitor: $(cat "$run/gtklock-args")"; exit 1; }
+# Without AccountsService (as here) the userinfo module only warns; these are the real failures.
+if grep -i -E "(module|style|config) loading failed|failed to lock|executing .* failed" "$run/gtklock.log"; then
+	echo "gtklock reported a failure"; exit 1
+fi
+# Only our config loads the modules, so a line of the userinfo module proves gtklock read it.
+grep -q "userinfo-module" "$run/gtklock.log" || { echo "gtklock did not load our config (no userinfo module)"; exit 1; }
+g=/usr/share/dodo/xdg/gtklock
+for k in style layout background; do
+	f=$(sed -n "s/^$k=//p" "$g/config.ini")
+	[ -s "$f" ] || { echo "gtklock $k '$f' is missing"; exit 1; }
+done
+xmllint --noout "$g/layout.ui"
+for id in window-box info-box time-box clock-label date-label body-revealer body-grid input-label \
+		input-field message-revealer message-scrolled-window message-box warning-label error-label \
+		unlock-button; do
+	grep -q "id=\"$id\"" "$g/layout.ui" || { echo "the gtklock layout lacks $id"; exit 1; }
+done
+grep -q "^Wants=.* dodo-idle.service" /usr/lib/systemd/user/dodo-session.target \
+	|| { echo "dodo-idle.service is not in dodo-session.target"; exit 1; }
+u=/usr/lib/systemd/user/dodo-idle.service
+grep -qx "WorkingDirectory=/" "$u" || { echo "dodo-idle.service runs gtklock outside /"; exit 1; }
+# Killed with swayidle, gtklock would leave a locked screen with no password field.
+grep -qx "KillMode=process" "$u" || { echo "dodo-idle.service would kill a running gtklock"; exit 1; }
+sed -n 's/^ExecStart=//p' "$u" > "$run/idle-exec"
+LC_ALL=C grep -o '/usr/[a-z/-]*' "$run/idle-exec" > "$run/idle-bins" || true
+[ -s "$run/idle-bins" ] || { echo "dodo-idle.service runs nothing by an absolute path"; exit 1; }
+while IFS= read -r b; do
+	[ -x "$b" ] || { echo "dodo-idle.service runs a missing $b"; exit 1; }
+done < "$run/idle-bins"
+grep -q "lock /usr/libexec/dodo-session/lock before-sleep /usr/libexec/dodo-session/lock" "$run/idle-exec" \
+	|| { echo "swayidle does not run the lock script on lock and before sleep"; exit 1; }
+grep -q '<keybind key="W-l"><action name="Execute" command="/usr/libexec/dodo-session/power lock"/>' \
+	/usr/share/dodo/xdg/labwc/rc.xml || { echo "Super+L does not lock"; exit 1; }
+grep -qx "command-lockscreen=/usr/libexec/dodo-session/power lock" "$w" \
+	|| { echo "the Lock button does not run power lock"; exit 1; }
+grep -q "^lock) exec loginctl lock-session ;;" /usr/libexec/dodo-session/power \
+	|| { echo "power lock does not lock the session"; exit 1; }
 echo "terminal"
 t=$(env -i HOME="$run/home" PATH=/usr/bin:/bin XDG_CONFIG_DIRS=/usr/share/dodo/xdg:/etc/xdg xdg-terminal-exec --print-id)
 [ "$t" = xfce4-terminal.desktop ] || { echo "default terminal is $t"; exit 1; }

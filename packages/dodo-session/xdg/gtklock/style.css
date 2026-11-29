@@ -1,0 +1,43 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 The Dodobian authors
+ *
+ * The Dodo lock screen, in the spirit of macOS: white type straight on the blurred wallpaper, no
+ * card. gtklock loads this over the GTK theme (Chamarel), so only what differs is here. */
+window { background-color: black; background-size: cover; background-position: center; }
+#window-box { background: none; }
+
+#clock-label, window.focused:not(.hidden) #clock-label {
+	color: white; font-size: 84pt; font-weight: 600; text-shadow: 0 2px 14px alpha(black, 0.45);
+}
+#date-label, window.focused:not(.hidden) #date-label {
+	color: alpha(white, 0.92); font-size: 15pt; font-weight: 600; text-shadow: 0 1px 8px alpha(black, 0.45);
+}
+
+/* The user's picture in a light circle whose edge fades into the wallpaper. GTK 3 draws a
+ * box-shadow of an image as a square, so the fade is a radial gradient, not a shadow. */
+#user-box { margin-top: 40px; }
+#user-image {
+	padding: 36px; border-radius: 0; box-shadow: none; background-color: transparent;
+	background-image: radial-gradient(circle closest-side, alpha(white, 0.32) 0%, alpha(white, 0.32) 64%,
+		alpha(white, 0.16) 68%, alpha(black, 0.06) 72%, alpha(black, 0.035) 82%, alpha(black, 0.012) 92%,
+		transparent 100%);
+}
+#user-name { color: white; font-size: 14pt; font-weight: 600; text-shadow: 0 1px 8px alpha(black, 0.5); }
+
+#input-field {
+	background-image: none; background-color: alpha(white, 0.28); color: white; caret-color: white;
+	border: none; border-radius: 999px; min-height: 34px; padding: 0 16px; box-shadow: none;
+}
+#unlock-button {
+	background-image: none; background-color: alpha(white, 0.28); color: white; border: none;
+	border-radius: 999px; padding: 4px 22px; box-shadow: none; text-shadow: none;
+}
+/* "Login failed" and "Caps Lock is on", centred under the field. */
+#warning-label, #error-label { color: white; font-weight: 600; text-shadow: 0 1px 6px alpha(black, 0.6); }
+
+#powerbar-box button {
+	background-image: none; background-color: alpha(white, 0.22); color: white; border: none;
+	border-radius: 999px; min-width: 44px; min-height: 44px; padding: 0; margin: 0 8px 28px 8px;
+	box-shadow: none; text-shadow: none;
+}
+#powerbar-box button image { color: white; }

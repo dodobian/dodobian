@@ -13,19 +13,24 @@ Package: dodo-session
 Architecture: all
 Depends: ${misc:Depends},
  dbus-bin,
- dodo-theme (>= 0.5.0),
+ dodo-theme (>= 0.6.0),
  fonts-font-awesome,
  fonts-jetbrains-mono,
  fonts-noto-core,
  fuzzel,
  grim,
+ gtklock,
+ gtklock-powerbar-module,
+ gtklock-userinfo-module,
  jq,
  labwc,
  labwc-menu-generator,
  libxfce4windowing-0-0,
  papirus-icon-theme,
+ procps,
  slurp,
  swappy,
+ swayidle,
  thunar,
  wl-clipboard,
  wlr-randr,
@@ -37,7 +42,8 @@ Depends: ${misc:Depends},
  xfce4-pulseaudio-plugin,
  xfce4-whiskermenu-plugin (>= 2.10.1-1+dodobian1),
  xfdesktop4,
-Recommends: gvfs,
+Recommends: accountsservice,
+ gvfs,
  kanshi,
  lxpolkit,
  mako-notifier,
@@ -54,8 +60,9 @@ Description: Dodo Desktop session: labwc, xfce4-panel and xfdesktop defaults
  monitor that the user adds and removes, two xfce4-panel panels on every
  monitor (applications, places, tray, sound and clock above; the windows
  and desktops of that monitor below),
- desktop icons and wallpaper from xfdesktop, and systemd user units that
- start and stop them with the session.
+ desktop icons and wallpaper from xfdesktop, a lock screen (gtklock) before
+ sleep and on Super+L, and systemd user units that start and stop them
+ with the session.
  .
  Defaults live in /usr/share/dodo/xdg and are found through
  XDG_CONFIG_DIRS, so apt upgrades them and a user's own ~/.config always

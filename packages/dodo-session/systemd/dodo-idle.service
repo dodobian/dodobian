@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 The Dodobian authors
+# The screen lock: swayidle runs our lock script when the session is locked (loginctl lock-session:
+# Super+L, the Lock button) and before sleep, holding sleep back (-w) until the script returns, which
+# is once gtklock has locked the screen. No idle timeout and no screen blanking yet.
+# Started by dodo-session.target.
+[Unit]
+Description=Dodo screen lock (swayidle and gtklock)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+# gtklock takes a module named without a path from its working directory first.
+WorkingDirectory=/
+ExecStart=/usr/bin/swayidle -w lock /usr/libexec/dodo-session/lock before-sleep /usr/libexec/dodo-session/lock
+# A running gtklock stays when swayidle stops or restarts: killed with it, it would leave the screen
+# locked with nothing to type the password into.
+KillMode=process
+Restart=on-failure
+RestartSec=1

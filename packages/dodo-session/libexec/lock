@@ -1,0 +1,39 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 The Dodobian authors
+#
+# lock: lock the screen with gtklock and return once it is locked. Run by swayidle
+# (dodo-idle.service) when the session is locked and before sleep, which swayidle holds back (-w)
+# until this returns, so the machine never sleeps on an unlocked screen.
+#   - Already locked (a gtklock of this user is running, e.g. Suspend pressed on the lock screen):
+#     nothing to do.
+#   - Otherwise gtklock starts on its own (it outlives this script; dodo-idle.service keeps it with
+#     KillMode=process) and this waits for $XDG_RUNTIME_DIR/dodo-locked, which gtklock makes once the
+#     screen is locked and removes when it is unlocked.
+#     gtklock -d would wait only one second for that. The wait ends after 5 seconds, logind's longest
+#     sleep delay, with a line in the journal.
+#   - The password field goes on the primary monitor, primary= of session.conf, which the session
+#     hands to systemd as XFW_PRIMARY_MONITOR (an output name or a comma-separated list of them);
+#     without it, gtklock puts it on its first monitor.
+set -eu
+uid=$(id -u)
+if pgrep -u "$uid" -x gtklock >/dev/null; then exit 0; fi
+rt=${XDG_RUNTIME_DIR:?lock: XDG_RUNTIME_DIR is not set}
+marker=$rt/dodo-locked
+rm -f "$marker"
+set --
+if [ -n "${XFW_PRIMARY_MONITOR:-}" ]; then
+	old_ifs=$IFS
+	IFS=,
+	# shellcheck disable=SC2086 # split the comma-separated list of output names on purpose
+	for m in $XFW_PRIMARY_MONITOR; do set -- "$@" --monitor-priority "$m"; done
+	IFS=$old_ifs
+fi
+# Its messages go where ours go: the journal of dodo-idle.service.
+setsid gtklock "$@" -L "touch $marker" -U "rm -f $marker" </dev/null &
+i=0
+while [ ! -e "$marker" ]; do
+	[ "$i" -lt 50 ] || { echo "lock: the screen did not lock within 5 seconds" >&2; exit 1; }
+	sleep 0.1
+	i=$((i + 1))
+done

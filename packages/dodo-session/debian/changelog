@@ -1,3 +1,15 @@
+dodo-session (0.9.0) unstable; urgency=medium
+
+  * A lock screen: gtklock, run by swayidle (dodo-idle.service) when the
+    session is locked and before sleep; sleep waits until the screen is
+    locked, and a running lock screen outlives a restart of swayidle.
+    Super+L and a Lock button in the Applications menu lock the session
+    through logind. The look, in the spirit of macOS: the blurred
+    lagoon wallpaper, a large clock, the user's picture and name, a narrow
+    password field and the power buttons as icons.
+
+ -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Sun, 29 Nov 2026 15:20:58 +0400
+
 dodo-session (0.8.0) unstable; urgency=medium
 
   * The Dodo session uses the Chamarel theme: GTK and labwc, and the
