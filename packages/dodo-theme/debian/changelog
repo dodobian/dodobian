@@ -1,3 +1,10 @@
+dodo-theme (0.6.0) unstable; urgency=medium
+
+  * A blurred copy of the lagoon wallpaper for the lock screen, made from
+    the wallpaper when the package is built.
+
+ -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Sun, 29 Nov 2026 16:10:00 +0400
+
 dodo-theme (0.5.0) unstable; urgency=medium
 
   * The theme moves out to the Chamarel packages (chamarel-gtk-theme and

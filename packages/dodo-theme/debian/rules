@@ -1,3 +1,8 @@
 #!/usr/bin/make -f
 %:
 	dh $@
+
+# The lock screen background: the wallpaper, blurred (dodo-session's gtklock config names it).
+override_dh_auto_build:
+	mkdir -p blurred
+	python3 blur-wallpaper.py brand/wallpaper-lagoon-dodo-mouse.png blurred/wallpaper-lagoon-dodo-mouse-blur.jpg
