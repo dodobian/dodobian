@@ -18,7 +18,7 @@
   <placement><policy>cascade</policy></placement>
   <theme>
     <name>Chamarel</name>
-    <icon>Papirus-Light</icon>
+    <icon>Chamarel</icon>
     <cornerRadius>10</cornerRadius>
     <dropShadows>yes</dropShadows>
     <titlebar><layout>icon:iconify,max,close</layout><showTitle>yes</showTitle></titlebar>

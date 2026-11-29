@@ -15,14 +15,17 @@
 #     ignores the old pinned= key.
 #   - the Whisker menu settings are in its defaults.rc, show only the buttons we run, and none of
 #     them is in the panel layout, where Whisker would read past them;
-#   - the gschema override compiles, and the GTK theme, cursor, labwc theme and menu icon it names
+#   - the gschema override compiles, and the GTK theme, icon theme, cursor, labwc theme and menu
+#     icon it names, and the icon theme labwc and fuzzel name,
 #     are installed;
 #   - the lock screen: gtklock locks the headless session with our config (found through
 #     XDG_CONFIG_DIRS, as at login) and reports no failed module, style or layout; the files the
 #     config names exist, the layout keeps every id gtklock looks up, dodo-idle.service is in the
 #     session target, runs the lock script and spares a running gtklock, and Super+L and the Lock
 #     button lock the session through power lock;
-#   - the lock script: it leaves an existing lock alone, returns only once gtklock has locked, and
+#   - the lock script: it leaves an existing lock alone, locks over a stale marker, waits for a
+#     gtklock that has not locked yet,
+#     returns only once gtklock has locked, and
 #     gives the password field to the primary monitor.
 apt-get install -y -qq --no-install-recommends libxml2-utils libglib2.0-bin >/dev/null
 
@@ -42,6 +45,16 @@ printf 'primary = HEADLESS-2\npinned = HEADLESS-1\n' > "$run/home/.config/dodo/s
 cat > "$run/home/.config/labwc/autostart" <<EOF
 sleep 2
 cp -r "\$XDG_RUNTIME_DIR/dodo" $run/snap/
+touch "\$XDG_RUNTIME_DIR/dodo-locked"
+/usr/libexec/dodo-session/lock > $run/stale.log 2>&1 && [ -e "\$XDG_RUNTIME_DIR/dodo-locked" ] && pgrep -x gtklock > $run/stale-pids && touch $run/stale-ok
+pkill -x gtklock; sleep 1; rm -f "\$XDG_RUNTIME_DIR/dodo-locked"
+mkdir -p $run/fake && cp /usr/bin/sleep $run/fake/gtklock
+$run/fake/gtklock 30 &
+fake=\$!
+(sleep 1; touch "\$XDG_RUNTIME_DIR/dodo-locked") &
+sleep 0.3
+/usr/libexec/dodo-session/lock && [ -e "\$XDG_RUNTIME_DIR/dodo-locked" ] && touch $run/slow-ok
+kill \$fake; wait \$fake; rm -f "\$XDG_RUNTIME_DIR/dodo-locked"
 /usr/libexec/dodo-session/lock > $run/gtklock.log 2>&1 && touch $run/lock1
 [ -e "\$XDG_RUNTIME_DIR/dodo-locked" ] && touch $run/held1
 pgrep -x gtklock > $run/pids1
@@ -101,10 +114,15 @@ done
 # whole override with only a warning, and a missing theme falls back without a word.
 echo "look"
 glib-compile-schemas --strict --dry-run /usr/share/glib-2.0/schemas || { echo "the gschema override does not compile"; exit 1; }
-for v in gtk-theme cursor-theme; do
+for v in gtk-theme icon-theme cursor-theme; do
 	t=$(sed -n "s/^$v='\\(.*\\)'$/\\1/p" /usr/share/glib-2.0/schemas/20_dodo-session.gschema.override)
-	d=/usr/share/themes; [ "$v" = cursor-theme ] && d=/usr/share/icons
+	d=/usr/share/themes; [ "$v" = gtk-theme ] || d=/usr/share/icons
 	[ -n "$t" ] && [ -d "$d/$t" ] || { echo "$v '$t' is not installed in $d"; exit 1; }
+done
+# The icon theme is named in three places: GTK (above), labwc's window and menu icons, fuzzel.
+for t in "$(sed -n 's#.*<icon>\(.*\)</icon>.*#\1#p' /usr/share/dodo/xdg/labwc/rc.xml)" \
+		"$(sed -n 's/^icon-theme=//p' /usr/share/dodo/xdg/fuzzel/fuzzel.ini)"; do
+	[ -n "$t" ] && [ -s "/usr/share/icons/$t/index.theme" ] || { echo "labwc or fuzzel names icon theme '$t', not installed"; exit 1; }
 done
 c=$(sed -n 's/^XCURSOR_THEME=//p' /usr/share/dodo/xdg/labwc/environment)
 [ -d "/usr/share/icons/$c" ] || { echo "XCURSOR_THEME '$c' is not installed"; exit 1; }
@@ -114,6 +132,11 @@ i=$(sed -n 's/^button-icon=//p' "$w")
 [ -s "$i" ] || { echo "the Applications button icon $i is missing"; exit 1; }
 echo "lock"
 cat "$run/gtklock.log"
+# A marker left with no gtklock (one that died) is not a lock: the script locks.
+[ -e "$run/stale-ok" ] && [ "$(wc -l < "$run/stale-pids")" = 1 ] \
+	|| { echo "the lock script took a stale marker for a lock"; cat "$run/stale.log"; exit 1; }
+# A gtklock that runs but has not locked yet (a fake that locks a second later) is waited for.
+[ -e "$run/slow-ok" ] || { echo "the lock script returned while a running gtklock had not locked yet"; exit 1; }
 [ -e "$run/lock1" ] || { echo "the lock script did not lock the session"; exit 1; }
 [ -e "$run/held1" ] || { echo "the lock script returned before the screen was locked"; exit 1; }
 [ "$(wc -l < "$run/pids1")" = 1 ] || { echo "the lock script left $(wc -l < "$run/pids1") gtklock running"; exit 1; }

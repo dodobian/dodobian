@@ -7,6 +7,7 @@ dodo-session (0.9.0) unstable; urgency=medium
     through logind. The look, in the spirit of macOS: the blurred
     lagoon wallpaper, a large clock, the user's picture and name, a narrow
     password field and the power buttons as icons.
+  * The icons are Chamarel (chamarel-icon-theme) in place of Papirus.
 
  -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Sun, 29 Nov 2026 15:20:58 +0400
 

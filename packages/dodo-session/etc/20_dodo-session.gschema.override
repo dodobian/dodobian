@@ -4,7 +4,7 @@
 [org.gnome.desktop.interface]
 gtk-theme='Chamarel'
 color-scheme='default'
-icon-theme='Papirus-Light'
+icon-theme='Chamarel'
 accent-color='green'
 cursor-theme='Bibata-Modern-Classic'
 cursor-size=24

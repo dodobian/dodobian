@@ -12,6 +12,7 @@ Rules-Requires-Root: no
 Package: dodo-session
 Architecture: all
 Depends: ${misc:Depends},
+ chamarel-icon-theme,
  dbus-bin,
  dodo-theme (>= 0.6.0),
  fonts-font-awesome,
@@ -26,7 +27,6 @@ Depends: ${misc:Depends},
  labwc,
  labwc-menu-generator,
  libxfce4windowing-0-0,
- papirus-icon-theme,
  procps,
  slurp,
  swappy,
