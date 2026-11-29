@@ -37,7 +37,19 @@
       "title-fg":     { "color": "#FFFFFF",      "use": "text and button symbols on the active title bar" },
       "title-fg-off": { "color": "#415447",      "use": "text and button symbols on an inactive title bar" },
       "close":        { "color": "flamboyant",   "use": "the close button of a window" },
-      "close-hover":  { "color": "#F06A50",      "use": "the close button under the pointer" }
+      "close-hover":  { "color": "#F06A50",      "use": "the close button under the pointer" },
+      "folder":       { "color": "#7BA47E",      "use": "icon theme: the folders (Tela recoloured), our home and desktop folders" },
+      "folder-deep":  { "color": "#5C8A60",      "use": "icon theme: the back and dark end of the sage file manager" },
+      "folder-bright": { "color": "#A5CDA7",     "use": "icon theme: the light end of the sage file manager" },
+      "icon-water":   { "color": "lagoon",       "use": "icon theme: the lagoon on the home and desktop folders" },
+      "icon-sun":     { "color": "mango",        "use": "icon theme: the sun on the home and desktop folders" },
+      "drive":        { "color": "palm",         "use": "icon theme: devices: the small drives, the computer, the show-desktop button" },
+      "drive-led":    { "color": "lime",         "use": "icon theme: the light on the small drives" },
+      "session-button": { "color": "#CBD5BE",    "use": "icon theme: the circle of the session buttons (lock, log out, restart, shut down, suspend)" },
+      "session-symbol": { "color": "jungle",     "use": "icon theme: the symbol on the session buttons" },
+      "icon-sand":    { "color": "sand",         "use": "icon theme: the beach and doors in the island pictures" },
+      "icon-thatch":  { "color": "#C9A15A",      "use": "icon theme: the thatched roof of the home button, the paper in the trash" },
+      "icon-dark":    { "color": "jungle",       "use": "icon theme: the lid of the trash" }
     },
     "night": {
       "panel":               { "color": "jungle",       "use": "panel background" },
@@ -98,6 +110,24 @@
     { "template": "packages/chamarel-theme/gtk/apps.css.in", "output": "packages/chamarel-theme/gtk/apps-night.css", "variant": "night", "comment": "/* */" },
     { "template": "packages/chamarel-theme/gtk/shell.css.in", "output": "packages/chamarel-theme/gtk/shell-night.css", "variant": "night", "comment": "/* */" },
     { "template": "packages/dodo-theme/waybar/style.css.in",  "output": "packages/dodo-theme/waybar/style.css",  "variant": "light", "comment": "/* */" },
-    { "template": "packages/dodo-theme/xfce4-terminal/xfce4-terminal.xml.in", "output": "packages/dodo-theme/xfce4-terminal/xfce4-terminal.xml", "variant": "night", "comment": "<!--" }
+    { "template": "packages/dodo-theme/xfce4-terminal/xfce4-terminal.xml.in", "output": "packages/dodo-theme/xfce4-terminal/xfce4-terminal.xml", "variant": "night", "comment": "<!--" },
+    { "template": "packages/chamarel-icon-theme/colours.in", "output": "packages/chamarel-icon-theme/colours", "variant": "light", "comment": "#" },
+    { "template": "packages/chamarel-icon-theme/icons-src/places/scalable/default-user-desktop.svg.in", "output": "packages/chamarel-icon-theme/icons/places/scalable/default-user-desktop.svg", "variant": "light", "comment": "<!--" },
+    { "template": "packages/chamarel-icon-theme/icons-src/places/scalable/default-user-home.svg.in", "output": "packages/chamarel-icon-theme/icons/places/scalable/default-user-home.svg", "variant": "light", "comment": "<!--" },
+    { "template": "packages/chamarel-icon-theme/icons-src/devices/16/drive-harddisk.svg.in", "output": "packages/chamarel-icon-theme/icons/devices/16/drive-harddisk.svg", "variant": "light", "comment": "<!--" },
+    { "template": "packages/chamarel-icon-theme/icons-src/devices/16/drive-removable-media.svg.in", "output": "packages/chamarel-icon-theme/icons/devices/16/drive-removable-media.svg", "variant": "light", "comment": "<!--" },
+    { "template": "packages/chamarel-icon-theme/icons-src/devices/16/media-optical.svg.in", "output": "packages/chamarel-icon-theme/icons/devices/16/media-optical.svg", "variant": "light", "comment": "<!--" },
+    { "template": "packages/chamarel-icon-theme/icons-src/apps/scalable/file-manager-sage.svg.in", "output": "packages/chamarel-icon-theme/icons/apps/scalable/file-manager-sage.svg", "variant": "light", "comment": "<!--" },
+    { "template": "packages/chamarel-icon-theme/icons-src/actions/16/system-lock-screen.svg.in", "output": "packages/chamarel-icon-theme/icons/actions/16/system-lock-screen.svg", "variant": "light", "comment": "<!--" },
+    { "template": "packages/chamarel-icon-theme/icons-src/actions/16/system-log-out.svg.in", "output": "packages/chamarel-icon-theme/icons/actions/16/system-log-out.svg", "variant": "light", "comment": "<!--" },
+    { "template": "packages/chamarel-icon-theme/icons-src/actions/16/system-restart.svg.in", "output": "packages/chamarel-icon-theme/icons/actions/16/system-restart.svg", "variant": "light", "comment": "<!--" },
+    { "template": "packages/chamarel-icon-theme/icons-src/actions/16/system-shutdown.svg.in", "output": "packages/chamarel-icon-theme/icons/actions/16/system-shutdown.svg", "variant": "light", "comment": "<!--" },
+    { "template": "packages/chamarel-icon-theme/icons-src/actions/16/system-suspend.svg.in", "output": "packages/chamarel-icon-theme/icons/actions/16/system-suspend.svg", "variant": "light", "comment": "<!--" },
+    { "template": "packages/chamarel-icon-theme/icons-src/devices/scalable/computer.svg.in", "output": "packages/chamarel-icon-theme/icons/devices/scalable/computer.svg", "variant": "light", "comment": "<!--" },
+    { "template": "packages/chamarel-icon-theme/icons-src/apps/scalable/org.xfce.panel.showdesktop.svg.in", "output": "packages/chamarel-icon-theme/icons/apps/scalable/org.xfce.panel.showdesktop.svg", "variant": "light", "comment": "<!--" },
+    { "template": "packages/chamarel-icon-theme/icons-src/actions/16/go-home.svg.in", "output": "packages/chamarel-icon-theme/icons/actions/16/go-home.svg", "variant": "light", "comment": "<!--" },
+    { "template": "packages/chamarel-icon-theme/icons-src/actions/symbolic/go-home-symbolic.svg.in", "output": "packages/chamarel-icon-theme/icons/actions/symbolic/go-home-symbolic.svg", "variant": "light", "comment": "<!--" },
+    { "template": "packages/chamarel-icon-theme/icons-src/places/scalable/user-trash.svg.in", "output": "packages/chamarel-icon-theme/icons/places/scalable/user-trash.svg", "variant": "light", "comment": "<!--" },
+    { "template": "packages/chamarel-icon-theme/icons-src/places/scalable/user-trash-full.svg.in", "output": "packages/chamarel-icon-theme/icons/places/scalable/user-trash-full.svg", "variant": "light", "comment": "<!--" }
   ]
 }

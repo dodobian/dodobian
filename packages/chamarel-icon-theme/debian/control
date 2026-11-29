@@ -1,0 +1,26 @@
+Source: chamarel-icon-theme
+Section: x11
+Priority: optional
+Maintainer: dmitrax <4255553+dmitrax@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.2
+Homepage: https://github.com/dodobian/dodobian
+Vcs-Browser: https://github.com/dodobian/dodobian/tree/main/packages/chamarel-icon-theme
+Vcs-Git: https://github.com/dodobian/dodobian.git
+Rules-Requires-Root: no
+
+Package: chamarel-icon-theme
+Architecture: all
+Multi-Arch: foreign
+Depends: ${misc:Depends}, breeze-icon-theme, hicolor-icon-theme
+Description: Chamarel icon theme: Kora with flat sage folders
+ The icons of Chamarel, the visual style of the Dodo desktop, made to be
+ installed on any desktop on its own. Kora gives the colourful
+ applications, devices, categories and the trash; the folders and file
+ types come from Tela, recoloured to the sage of the Chamarel palette; on
+ top sit icons of its own: a home that is a bungalow over the lagoon, a
+ desktop folder with the lagoon on its screen, high-contrast small drives
+ for the side pane of a file manager and a sage file manager.
+ .
+ Every directory has a Scale=2 twin, so icons stay sharp and in place on
+ a monitor with a fractional scale.

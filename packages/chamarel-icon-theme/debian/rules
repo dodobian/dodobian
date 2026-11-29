@@ -1,0 +1,8 @@
+#!/usr/bin/make -f
+%:
+	dh $@
+
+# The theme is put together from the Kora and Tela releases (component tarballs) and our icons;
+# dh_icons then adds the trigger that builds its icon cache on the user's machine.
+override_dh_auto_install:
+	sh assemble.sh debian/chamarel-icon-theme/usr/share/icons/Chamarel

@@ -34,6 +34,7 @@ jobs:
         include:
           - { package: adw-gtk3, arch: all, runner: ubuntu-24.04 }
           - { package: chamarel-theme, arch: all, runner: ubuntu-24.04 }
+          - { package: chamarel-icon-theme, arch: all, runner: ubuntu-24.04 }
           - { package: dodo-theme, arch: all, runner: ubuntu-24.04 }
           - { package: dodo-session, arch: all, runner: ubuntu-24.04 }
           - { package: dodobian-archive-keyring, arch: all, runner: ubuntu-24.04 }

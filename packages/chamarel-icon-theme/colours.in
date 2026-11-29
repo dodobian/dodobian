@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 The Dodobian authors
+# The colour assemble.sh recolours the Tela folders to: the palette role "folder".
+folder=@@folder@@
