@@ -1,0 +1,67 @@
+Description: each menu checks its own command buttons
+ Whisker keeps its settings in one global object, and every instance of the
+ plugin replaces it with its own. A window takes its command buttons (log out,
+ restart and the rest) from the settings that were current when it was built,
+ but on every show it checks the commands of the settings current now: those of
+ the last instance. With two menus in one panel process, one on each monitor as
+ in the Dodo desktop, the first menu's buttons never hear their check, keep the
+ visibility gtk_widget_show_all() gave them, and all of them show, whatever the
+ settings say.
+ .
+ This patch makes a window remember the commands its buttons belong to and
+ check those; the two commands without a button in the window (menu editor, profile),
+ which appear in the panel's context menu, are still checked on every show as before.
+Author: The Dodobian authors
+Forwarded: not-yet
+Last-Update: 2026-11-29
+---
+--- a/panel-plugin/window.h
++++ b/panel-plugin/window.h
+@@ -27,6 +27,7 @@
+ 
+ class ApplicationsPage;
+ class CategoryButton;
++class Command;
+ class FavoritesPage;
+ class Page;
+ class Plugin;
+@@ -136,6 +137,7 @@
+ 	Profile* m_profile;
+ 
+ 	GtkWidget* m_commands_spacer;
++	Command* m_commands[9];
+ 	GtkWidget* m_commands_button[9];
+ 	gulong m_command_slots[9];
+ 
+--- a/panel-plugin/window.cpp
++++ b/panel-plugin/window.cpp
+@@ -191,7 +191,8 @@
+ 	// Create action buttons
+ 	for (int i = 0; i < 9; ++i)
+ 	{
+-		m_commands_button[i] = wm_settings->command[i]->get_button();
++		m_commands[i] = wm_settings->command[i];
++		m_commands_button[i] = m_commands[i]->get_button();
+ 		m_command_slots[i] = connect(m_commands_button[i], "clicked",
+ 			[this](GtkButton*)
+ 			{
+@@ -479,11 +480,17 @@
+ 	}
+ 	m_profile->reset_tooltip();
+ 
+-	// Make sure commands are valid and visible
+-	for (auto command : wm_settings->command)
++	// Make sure commands are valid and visible: this window's own, whose buttons it shows
++	for (auto command : m_commands)
+ 	{
+ 		command->check();
+ 	}
++	// The commands without a button here (menu editor, profile) live in the panel's context
++	// menu, and showing the menu has always been what refreshes them
++	for (int i = 9; i < Settings::CountCommands; ++i)
++	{
++		wm_settings->command[i]->check();
++	}
+ 
+ 	// Make sure recent item count is within max
+ 	m_recent->enforce_item_count();

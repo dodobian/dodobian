@@ -1,0 +1,71 @@
+Description: a removed menu deletes only its own settings
+ Whisker keeps its settings in one global object, and every instance of the
+ plugin replaces it with its own on creation. When an instance goes away it
+ deletes that global, which belongs to whichever instance was made last, and
+ sets it to null: with two menus in one panel process (one on each monitor, as
+ in the Dodo desktop), removing one menu leaves the other with freed or null
+ settings, and it crashes on its next use.
+ .
+ This patch keeps a list of each instance's settings: an instance deletes only
+ its own, and if they were the global ones, the global passes to an instance
+ still alive.
+Author: The Dodobian authors
+Forwarded: not-yet
+Last-Update: 2026-11-29
+---
+--- a/panel-plugin/plugin.cpp
++++ b/panel-plugin/plugin.cpp
+@@ -29,6 +29,8 @@
+ #include "window.h"
+ 
+ #include <glib/gstdio.h>
++#include <utility>
++#include <vector>
+ #include <libxfce4ui/libxfce4ui.h>
+ 
+ using namespace WhiskerMenu;
+@@ -50,6 +52,12 @@
+ 
+ //-----------------------------------------------------------------------------
+ 
++// Every plugin makes its own settings, and the last one made is the global wm_settings. A plugin
++// that goes away deletes only its own, and hands the global to another plugin still alive.
++static std::vector<std::pair<WhiskerMenu::Plugin*, WhiskerMenu::Settings*>> plugin_settings;
++
++//-----------------------------------------------------------------------------
++
+ Plugin::Plugin(XfcePanelPlugin* plugin) :
+ 	m_plugin(plugin),
+ 	m_window(nullptr),
+@@ -62,6 +70,7 @@
+ {
+ 	// Create settings
+ 	wm_settings = new Settings(this);
++	plugin_settings.emplace_back(this, wm_settings);
+ 
+ 	// Load default settings
+ 	gchar* defaults_file = xfce_resource_lookup(XFCE_RESOURCE_CONFIG, "xfce4/whiskermenu/defaults.rc");
+@@ -220,8 +229,21 @@
+ 
+ 	gtk_widget_destroy(m_button);
+ 
+-	delete wm_settings;
+-	wm_settings = nullptr;
++	Settings* own = nullptr;
++	for (auto i = plugin_settings.begin(); i != plugin_settings.end(); ++i)
++	{
++		if (i->first == this)
++		{
++			own = i->second;
++			plugin_settings.erase(i);
++			break;
++		}
++	}
++	if (wm_settings == own)
++	{
++		wm_settings = plugin_settings.empty() ? nullptr : plugin_settings.back().second;
++	}
++	delete own;
+ }
+ 
+ //-----------------------------------------------------------------------------
