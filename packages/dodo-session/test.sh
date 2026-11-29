@@ -13,7 +13,11 @@
 #     the panel layout names every output twice (a top and a bottom panel) and is valid XML;
 #   - the session log says labwc exited cleanly, warns that this labwc is not our build, and
 #     ignores the old pinned= key.
-apt-get install -y -qq --no-install-recommends libxml2-utils >/dev/null
+#   - the Whisker menu settings are in its defaults.rc, show only the buttons we run, and none of
+#     them is in the panel layout, where Whisker would read past them;
+#   - the gschema override compiles, and the GTK theme, cursor, labwc theme and menu icon it names
+#     are installed.
+apt-get install -y -qq --no-install-recommends libxml2-utils libglib2.0-bin >/dev/null
 
 echo "scripts"
 for f in /usr/bin/dodo-session /usr/libexec/dodo-session/* /usr/share/dodo-session/common.sh; do dash -n "$f"; done
@@ -61,6 +65,35 @@ xmllint --noout "$p"
 [ "$(grep -c 'name="output-name" type="string" value="HEADLESS-2"' "$p")" = 2 ]
 grep -q 'value="/usr/share/dodo/panel/dodo-screenshot.desktop"' "$p"
 [ -r /usr/share/dodo/panel/dodo-screenshot.desktop ]
+
+# Whisker falls back to its built-in defaults past the empty nodes the panel keeps in the user's
+# channel, so its settings belong in defaults.rc, and none may come back to the xfconf layout.
+echo "whisker"
+! grep -q -e show-command- -e button-title "$p" || { echo "Whisker settings in the panel layout"; exit 1; }
+w=/usr/share/dodo/xdg/xfce4/whiskermenu/defaults.rc
+for c in logout lockscreen switchuser hibernate settings menueditor profile; do
+	grep -qx "show-command-$c=false" "$w" || { echo "Whisker shows $c"; exit 1; }
+done
+for c in logoutuser restart shutdown suspend; do
+	grep -qx "show-command-$c=true" "$w" || { echo "Whisker hides $c"; exit 1; }
+	cmd=$(sed -n "s/^command-$c=//p" "$w")
+	[ -x "${cmd%% *}" ] || { echo "Whisker $c runs a missing program: $cmd"; exit 1; }
+done
+# The look the session names must be there: an unknown key makes glib-compile-schemas drop the
+# whole override with only a warning, and a missing theme falls back without a word.
+echo "look"
+glib-compile-schemas --strict --dry-run /usr/share/glib-2.0/schemas || { echo "the gschema override does not compile"; exit 1; }
+for v in gtk-theme cursor-theme; do
+	t=$(sed -n "s/^$v='\\(.*\\)'$/\\1/p" /usr/share/glib-2.0/schemas/20_dodo-session.gschema.override)
+	d=/usr/share/themes; [ "$v" = cursor-theme ] && d=/usr/share/icons
+	[ -n "$t" ] && [ -d "$d/$t" ] || { echo "$v '$t' is not installed in $d"; exit 1; }
+done
+c=$(sed -n 's/^XCURSOR_THEME=//p' /usr/share/dodo/xdg/labwc/environment)
+[ -d "/usr/share/icons/$c" ] || { echo "XCURSOR_THEME '$c' is not installed"; exit 1; }
+l=$(sed -n 's#.*<name>\(.*\)</name>.*#\1#p' /usr/share/dodo/xdg/labwc/rc.xml | head -n 1)
+[ -s "/usr/share/themes/$l/labwc/themerc" ] || { echo "the labwc theme '$l' is not installed"; exit 1; }
+i=$(sed -n 's/^button-icon=//p' "$w")
+[ -s "$i" ] || { echo "the Applications button icon $i is missing"; exit 1; }
 echo "terminal"
 t=$(env -i HOME="$run/home" PATH=/usr/bin:/bin XDG_CONFIG_DIRS=/usr/share/dodo/xdg:/etc/xdg xdg-terminal-exec --print-id)
 [ "$t" = xfce4-terminal.desktop ] || { echo "default terminal is $t"; exit 1; }

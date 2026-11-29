@@ -4,8 +4,11 @@ Sources of our Debian packages. Configs ship as `.deb`, so `apt upgrade` updates
 
 | Package | Arch | What |
 |---|---|---|
-| `dodo-theme` | all | labwc theme "Dodo", Waybar style, wallpaper, marks for the panel |
+| `adw-gtk3` | all | Not in Debian, packaged by us from its upstream release: the libadwaita look for GTK 3, the base of the Chamarel GTK theme |
+| `chamarel-theme` | all | Chamarel, the visual style of the Dodo desktop, in variants Chamarel, Chamarel-Night and Chamarel-Day: builds `chamarel-gtk-theme` (GTK 3 and GTK 4) and `chamarel-labwc-theme` (window frames, menus, OSDs), installable on their own |
+| `dodo-theme` | all | The Dodo look: depends on the Chamarel packages and the Bibata cursors; ships the wallpaper, the marks for the panel, the terminal colours and a Waybar style |
 | `libxfce4windowing` | any | Debian's package rebuilt with our patches: the session can name the primary monitor (`XFW_PRIMARY_MONITOR`) |
+| `xfce4-whiskermenu-plugin` | any | Debian's package rebuilt with our patch: with a menu on every monitor, each menu shows only the session buttons its settings name |
 | `labwc` | any | Debian's package rebuilt with our Labwc patches from `labwc/patches/`: renders with SceneFX (needs GLES2), the base for rounded corners and shadows |
 | `dodobian-archive-keyring` | all | The key that signs the Dodobian archive, the APT source for `forky-testing` and a pin that keeps our packages ahead of Debian's (see `apt/`) |
 | `dodo-session` | all | The Dodo Desktop login session: labwc, Waybar and xfdesktop defaults in `/usr/share/dodo/xdg` (found through `XDG_CONFIG_DIRS`, so `~/.config` wins), per-machine monitors in `/etc/dodo/session.conf`, systemd user units |
@@ -19,7 +22,9 @@ Planned metapackages: `dodo-desktop` (Dodo Desktop itself, for any distribution)
 packages/build.sh dodo-theme
 ```
 
-A directory with `debian/` is our own package. A directory with `series` is a Debian package rebuilt
+A directory with `debian/` is our own package. A directory with `upstream` and `debian/` packages a
+project that is not in Debian: `upstream` names the release tarball and its sha256, `build.sh` fetches
+it on the host, refuses it if the sum differs, and builds it with our `debian/` on top. A directory with `series` is a Debian package rebuilt
 with our patches: `build.sh` fetches the source from the archive, adds the patches listed in `series`
 (from `patches/`, each with a header saying why) to its quilt stack, and appends `+dodobian<N>` to the
 version, N from `revision`. That sorts above the same Debian revision only: a newer Debian revision

@@ -32,11 +32,15 @@ jobs:
       matrix:
         # One line per package and architecture. Architecture "all" packages build once, on amd64.
         include:
+          - { package: adw-gtk3, arch: all, runner: ubuntu-24.04 }
+          - { package: chamarel-theme, arch: all, runner: ubuntu-24.04 }
           - { package: dodo-theme, arch: all, runner: ubuntu-24.04 }
           - { package: dodo-session, arch: all, runner: ubuntu-24.04 }
           - { package: dodobian-archive-keyring, arch: all, runner: ubuntu-24.04 }
           - { package: libxfce4windowing, arch: amd64, runner: ubuntu-24.04 }
           - { package: libxfce4windowing, arch: arm64, runner: ubuntu-24.04-arm }
+          - { package: xfce4-whiskermenu-plugin, arch: amd64, runner: ubuntu-24.04 }
+          - { package: xfce4-whiskermenu-plugin, arch: arm64, runner: ubuntu-24.04-arm }
           - { package: labwc, arch: amd64, runner: ubuntu-24.04 }
           - { package: labwc, arch: arm64, runner: ubuntu-24.04-arm }
     steps:

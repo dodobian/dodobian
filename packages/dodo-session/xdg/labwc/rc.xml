@@ -17,7 +17,7 @@
   </core>
   <placement><policy>cascade</policy></placement>
   <theme>
-    <name>Dodo</name>
+    <name>Chamarel</name>
     <icon>Papirus-Light</icon>
     <cornerRadius>10</cornerRadius>
     <dropShadows>yes</dropShadows>

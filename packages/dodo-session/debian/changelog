@@ -1,3 +1,14 @@
+dodo-session (0.8.0) unstable; urgency=medium
+
+  * The Dodo session uses the Chamarel theme: GTK and labwc, and the
+    Bibata-Modern-Classic cursor.
+  * The Applications menu shows only the buttons the session runs: log out,
+    restart, shut down and, new, suspend. Its settings moved to a Whisker
+    defaults file, as the panel's empty nodes made Whisker read past the
+    panel defaults and show lock, switch user and the rest.
+
+ -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Sun, 29 Nov 2026 15:00:00 +0400
+
 dodo-session (0.7.0) unstable; urgency=medium
 
   * The panels are xfce4-panel instead of Waybar, in the same two-panel

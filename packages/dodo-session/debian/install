@@ -9,6 +9,7 @@ xdg/labwc/menu.xml                      usr/share/dodo/xdg/labwc/
 xdg/labwc/environment                   usr/share/dodo/xdg/labwc/
 xdg/xdg-terminals.list                  usr/share/dodo/xdg/
 xdg/fuzzel/fuzzel.ini                   usr/share/dodo/xdg/fuzzel/
+xdg/xfce4/whiskermenu/defaults.rc       usr/share/dodo/xdg/xfce4/whiskermenu/
 panel/dodo-screenshot.desktop           usr/share/dodo/panel/
 systemd/dodo-session.target         usr/lib/systemd/user/
 systemd/dodo-panel.service             usr/lib/systemd/user/

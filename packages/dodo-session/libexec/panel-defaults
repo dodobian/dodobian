@@ -69,28 +69,8 @@ printf '  <property name="plugins" type="empty">\n'
 n=0
 for o in "$@"; do
 	p=$((20 * n))
-	# Applications: the swirl d and a title. Of its buttons only log out, restart and shut down
-	# stay, through dodo-session (there is no xfce4-session to lock, suspend or switch users)
-	printf '    <property name="plugin-%s" type="string" value="whiskermenu">\n' $((p + 1))
-	prop '      ' button-title string 'Applications'
-	prop '      ' show-button-title bool true
-	prop '      ' button-icon string "$DODO_DEFAULTS/brand/dmark-swirl.svg"
-	prop '      ' show-button-icon bool true
-	prop '      ' command-logoutuser string "$DODO_LIB/power logout"
-	prop '      ' command-restart string "$DODO_LIB/power reboot"
-	prop '      ' command-shutdown string "$DODO_LIB/power poweroff"
-	prop '      ' show-command-logoutuser bool true
-	prop '      ' show-command-restart bool true
-	prop '      ' show-command-shutdown bool true
-	for c in logout lockscreen switchuser suspend hibernate settings menueditor profile; do
-		prop '      ' "show-command-$c" bool false
-	done
-	printf '      <property name="favorites" type="array">\n'
-	for f in thunar xfce4-terminal firefox-esr; do
-		printf '        <value type="string" value="%s.desktop"/>\n' "$f"
-	done
-	printf '      </property>\n'
-	printf '    </property>\n'
+	# Applications: its settings are in xfce4/whiskermenu/defaults.rc, which says why
+	printf '    <property name="plugin-%s" type="string" value="whiskermenu"/>\n' $((p + 1))
 	printf '    <property name="plugin-%s" type="string" value="directorymenu"/>\n' $((p + 2))
 	printf '    <property name="plugin-%s" type="string" value="separator">\n' $((p + 3))
 	prop '      ' expand bool true
