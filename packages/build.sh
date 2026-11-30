@@ -268,15 +268,28 @@ docker run --rm $dev -v "$out:/out:ro" -v "$dir:/pkg:ro" -v "$out/test:/test-out
     chown -R "$HOST_UID:$HOST_GID" /test-out
     [ "$rc" = 0 ]
   fi
-  for n in $names; do dpkg-query -L "$n"; done | sort -u > /tmp/files
+  # The file a package diverts others to counts too: it has to go with the package.
+  for n in $names; do dpkg-query -L "$n"; done | sed "s/^package diverts others to: //" | sort -u > /tmp/files
   apt-get remove -y -qq $names >/dev/null
   # dpkg, not apt: a package without conffiles is forgotten on remove and apt can no longer find it.
   dpkg --purge $names >/dev/null
   left=$(for n in $names; do dpkg-query -W -f="\${Package} \${Status}\n" "$n" 2>/dev/null; done | grep -v "not-installed" || true)
   [ -z "$left" ] || { echo "still known to dpkg after purge:"; echo "$left"; exit 1; }
+  # No diversion of ours may outlive the package.
+  divs=$(dpkg-divert --list)
+  for n in $names; do
+    if printf "%s\n" "$divs" | grep " by $n\$"; then echo "diversion left by $n"; exit 1; fi
+  done
+  # A path another package still owns is not left behind when it is that package file again, as
+  # dpkg --verify of its owner says (a file we divert, such as the os-release of base-files, comes
+  # back when the diversion goes); our content left at such a path is still a leftover.
   stray=0
   while read -r f; do
-    if [ -e "$f" ] && [ ! -d "$f" ]; then echo "left behind: $f"; stray=1; fi
+    [ -e "$f" ] && [ ! -d "$f" ] || continue
+    owners=$(dpkg-query -S "$f" 2>/dev/null | grep -v "^diversion by " | sed "s/: .*//" | tr -d ",")
+    if [ -z "$owners" ]; then echo "left behind: $f"; stray=1; continue; fi
+    # $owners: one or more package names, split on purpose
+    if dpkg --verify $owners | grep -q " $f\$"; then echo "left behind, not as its owner has it: $f"; stray=1; fi
   done < /tmp/files
   [ "$stray" = 0 ]
   echo "installed, removed and purged:" $names
