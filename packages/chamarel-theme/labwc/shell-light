@@ -16,6 +16,10 @@ osd.border.width: 1
 osd.bg.color: #F5EFE3
 osd.border.color: #1F6B45
 osd.label.text.color: #0E2620
+snapping.overlay.region.bg.color: #F5EFE380
+snapping.overlay.edge.bg.color: #F5EFE380
+snapping.overlay.region.border.width: 2
+snapping.overlay.edge.border.width: 2
 snapping.overlay.region.border.color: #1F6B45
 snapping.overlay.edge.border.color: #1F6B45
 magnifier.border.color: #1F6B45

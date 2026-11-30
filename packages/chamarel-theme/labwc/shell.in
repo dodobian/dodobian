@@ -15,6 +15,10 @@ osd.border.width: 1
 osd.bg.color: @@win@@
 osd.border.color: @@primary@@
 osd.label.text.color: @@text@@
+snapping.overlay.region.bg.color: @@win/80@@
+snapping.overlay.edge.bg.color: @@win/80@@
+snapping.overlay.region.border.width: 2
+snapping.overlay.edge.border.width: 2
 snapping.overlay.region.border.color: @@primary@@
 snapping.overlay.edge.border.color: @@primary@@
 magnifier.border.color: @@primary@@

@@ -1,3 +1,12 @@
+chamarel-theme (0.1.1) unstable; urgency=medium
+
+  * The place a snapped window will take lights up in the colours of the
+    menus, in place of labwc's lilac: a half-transparent dark green fill in
+    a lime border, two pixels wide, in Chamarel and Chamarel-Night; sand in
+    a palm border in Chamarel-Day.
+
+ -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Mon, 30 Nov 2026 14:00:00 +0400
+
 chamarel-theme (0.1.0) unstable; urgency=medium
 
   * Chamarel, the visual style of the Dodo desktop, in its own packages so
