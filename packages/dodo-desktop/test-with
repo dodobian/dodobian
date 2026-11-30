@@ -1,0 +1,7 @@
+# Our packages dodo-desktop depends on, installed alongside it in the package test.
+dodo-session
+dodo-theme
+chamarel-theme
+adw-gtk3
+xfce4-whiskermenu-plugin
+chamarel-icon-theme

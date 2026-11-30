@@ -1,0 +1,7 @@
+dodo-desktop (0.1.0) unstable; urgency=medium
+
+  * First release: the Dodo session with sound (PipeWire), the network
+    (NetworkManager), mounting, an authentication agent, portals and
+    Xwayland, and the everyday programs as recommendations.
+
+ -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Mon, 30 Nov 2026 11:00:00 +0400

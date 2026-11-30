@@ -12,9 +12,8 @@ Sources of our Debian packages. Configs ship as `.deb`, so `apt upgrade` updates
 | `labwc` | any | Debian's package rebuilt with our Labwc patches from `labwc/patches/`: renders with SceneFX (needs GLES2), the base for rounded corners and shadows |
 | `dodobian-archive-keyring` | all | The key that signs the Dodobian archive, the APT source for `forky-testing` and a pin that keeps our packages ahead of Debian's (see `apt/`) |
 | `dodo-session` | all | The Dodo Desktop login session: labwc, Waybar and xfdesktop defaults in `/usr/share/dodo/xdg` (found through `XDG_CONFIG_DIRS`, so `~/.config` wins), per-machine monitors in `/etc/dodo/session.conf`, systemd user units |
-
-Planned metapackages: `dodo-desktop` (Dodo Desktop itself, for any distribution) and
-`dodobian-desktop` (`dodo-desktop` plus the archive keyring and the distribution's defaults).
+| `dodo-desktop` | all | Metapackage, Dodo Desktop itself: the session and what a desktop needs around it (sound, network, mounting, an authentication agent, portals, Xwayland), the everyday programs as recommendations; no login screen, nothing tied to Debian |
+| `dodobian-desktop` | all | Metapackage, Dodobian: `dodo-desktop`, the archive keyring, the login screen (greetd with tuigreet, `/etc/greetd/dodobian.toml`), zram swap, and Dodobian as dpkg's vendor and in `/etc/os-release` (`ID=dodobian`, `ID_LIKE=debian`; base-files' file is diverted and comes back on remove); GRUB keeps Debian's name, so its EFI directory stays `debian`. Never touches disks or swap partitions |
 
 ## Build
 
