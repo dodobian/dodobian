@@ -16,6 +16,32 @@
     <allowTearing>fullscreen</allowTearing>
   </core>
   <placement><policy>cascade</policy></placement>
+  <!-- Snapping, with the mouse: drag a window to an edge for half of the monitor, to a corner for
+       a quarter, to the top to maximize; the place lights up before you let go. Hold Ctrl, Alt or
+       Shift while dragging (not Super from the start: that is a plain move) to drop it in one of
+       the zones below. -->
+  <snapping>
+    <range inner="10" outer="10"/>
+    <cornerRange>50</cornerRange>
+    <overlay enabled="yes"><delay inner="500" outer="500"/><placement>below</placement></overlay>
+    <topMaximize>yes</topMaximize>
+    <notifyClient>always</notifyClient>
+  </snapping>
+  <!-- Zones, for dragging with Ctrl, Alt or Shift held. labwc picks the zone whose centre is
+       nearest the pointer, so across the middle of the monitor they run left third, left two
+       thirds, centre, right two thirds, right third, and towards a corner its quarter. A middle
+       third would share its centre with the centre zone and never be picked, so there is none. -->
+  <regions>
+    <region name="left-third"       x="0%"  y="0%"  width="33%" height="100%"/>
+    <region name="left-two-thirds"  x="0%"  y="0%"  width="67%" height="100%"/>
+    <region name="center"           x="10%" y="10%" width="80%" height="80%"/>
+    <region name="right-two-thirds" x="33%" y="0%"  width="67%" height="100%"/>
+    <region name="right-third"      x="67%" y="0%"  width="33%" height="100%"/>
+    <region name="top-left"         x="0%"  y="0%"  width="50%" height="50%"/>
+    <region name="top-right"        x="50%" y="0%"  width="50%" height="50%"/>
+    <region name="bottom-left"      x="0%"  y="50%" width="50%" height="50%"/>
+    <region name="bottom-right"     x="50%" y="50%" width="50%" height="50%"/>
+  </regions>
   <theme>
     <name>Chamarel</name>
     <icon>Chamarel</icon>
@@ -56,6 +82,14 @@
     <!-- The desktops of this monitor as thumbnails, as Mission Control on macOS (patch 0006). -->
     <keybind key="W-Up"><action name="ToggleDesktopOverview"/></keybind>
     <keybind key="W-Down"><action name="Iconify"/></keybind>
+    <!-- Snapping, with the keyboard: Super+Alt and an arrow for half of the monitor, a second arrow
+         across it for a quarter (left, then up: the top left quarter); Super+Alt+Return puts the
+         window back. Super and the arrows alone belong to the desktops. -->
+    <keybind key="W-A-Left"><action name="SnapToEdge" direction="left" combine="yes"/></keybind>
+    <keybind key="W-A-Right"><action name="SnapToEdge" direction="right" combine="yes"/></keybind>
+    <keybind key="W-A-Up"><action name="SnapToEdge" direction="up" combine="yes"/></keybind>
+    <keybind key="W-A-Down"><action name="SnapToEdge" direction="down" combine="yes"/></keybind>
+    <keybind key="W-A-Return"><action name="UnSnap"/></keybind>
     <keybind key="W-d"><action name="ToggleShowDesktop"/></keybind>
     <keybind key="W-q"><action name="Close"/></keybind>
     <keybind key="W-Space"><action name="Execute" command="fuzzel"/></keybind>

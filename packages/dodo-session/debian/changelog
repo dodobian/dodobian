@@ -1,3 +1,14 @@
+dodo-session (0.10.0) unstable; urgency=medium
+
+  * Snapping windows: Super+Alt and an arrow snaps the window to half of
+    the monitor, a second arrow across it to a quarter, Super+Alt+Return
+    puts it back. Dragging to an edge or a corner snaps as before, now
+    set here rather than left to labwc's defaults.
+  * Zones: drag a window with Ctrl, Alt or Shift held and it drops into a
+    third, two thirds, a large centre window or a quarter of the monitor.
+
+ -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Mon, 30 Nov 2026 11:00:00 +0400
+
 dodo-session (0.9.0) unstable; urgency=medium
 
   * A lock screen: gtklock, run by swayidle (dodo-idle.service) when the
