@@ -21,16 +21,21 @@ sha512sum --ignore-missing -c SHA512SUMS
 Install it as usual, with these choices:
 
 - **Partitioning:** manual, as you like. Dodobian needs nothing special; snapshots before every
-  `apt` (section 3) need `/` on Btrfs.
+  `apt` (section 3) need `/` on Btrfs. If another disk holds another system, its EFI system
+  partition shows up in the list too: set it to "do not use the partition", so that only the EFI
+  partition of the disk you install to remains. GRUB goes to the EFI partition the installer
+  mounts, and it also writes the removable media path `EFI/BOOT` there on every GRUB upgrade:
+  on another system's partition that would replace its boot loader.
 - **Root password:** leave it empty. Your user then gets `sudo`.
 - **Software selection:** untick "Debian desktop environment" and every desktop below it; keep
-  "standard system utilities".
-- **Boot loader:** GRUB, on the EFI system partition of the disk you install to. Answer "no" to
-  "Force GRUB installation to the EFI removable media path": that path may belong to another system.
+  "standard system utilities". Tick "SSH server" if you want to paste the command of section 2 from
+  another computer: the text console has no clipboard.
+- **Boot loader:** GRUB, on the EFI system partition of the disk you install to. The installer
+  finds other systems on other disks and adds them to the GRUB menu by itself.
 
 ## 2. Dodobian, one command
 
-Log in on the text console as your user and run:
+Log in as your user, on the text console or over SSH, and run:
 
 ```sh
 wget -O /tmp/dodobian-archive-keyring.deb https://apt.dodobian.org/pool/main/d/dodobian-archive-keyring/dodobian-archive-keyring_0.1.0_all.deb && echo "122ac350dcf4e0c4ec0a7ec9103af90845dc9b82eef6931776eabdc62b6bb4ff  /tmp/dodobian-archive-keyring.deb" | sha256sum -c && sudo apt install /tmp/dodobian-archive-keyring.deb && sudo apt update && sudo apt install dodobian-desktop
@@ -39,6 +44,13 @@ wget -O /tmp/dodobian-archive-keyring.deb https://apt.dodobian.org/pool/main/d/d
 It downloads the package with the key of the Dodobian archive, refuses it unless its checksum is the
 one above, installs it (the key, the APT source and a pin that keeps our builds ahead of Debian's),
 then installs `dodobian-desktop`. Reboot: greetd asks for your name and password and starts Dodo.
+
+With more than one monitor, name the main one, where the desktop icons and the password field of
+the lock screen go, in `/etc/dodo/session.conf` (`wlr-randr` lists the names):
+
+```sh
+echo 'primary = DP-1' | sudo tee -a /etc/dodo/session.conf
+```
 
 `dodobian-desktop` brings Dodo Desktop, the login screen (greetd with tuigreet, set in
 `/etc/greetd/dodobian.toml`), compressed swap in memory (zram, half of the RAM) and Dodobian's name
@@ -56,7 +68,31 @@ sudo apt install snapper
 sudo snapper -c root create-config /
 ```
 
-`snapper` then takes a pair of snapshots around every `apt` run.
+`snapper` then takes a pair of snapshots around every `apt` run and one at every boot
+(`sudo snapper list`). The installer puts `/` in the Btrfs subvolume `@rootfs`; the snapshots are in
+`/.snapshots` inside it.
+
+To go back to a snapshot, for example after an `apt` run that went wrong, put the snapshot in place
+of `@rootfs` and reboot (here snapshot 6; `/dev/sdX3` is the Btrfs partition, `findmnt /` shows it):
+
+```sh
+sudo mount -o subvolid=5 /dev/sdX3 /mnt
+sudo mv /mnt/@rootfs /mnt/@rootfs.old
+sudo btrfs subvolume snapshot /mnt/@rootfs.old/.snapshots/6/snapshot /mnt/@rootfs
+sudo rmdir /mnt/@rootfs/.snapshots
+sudo mv /mnt/@rootfs.old/.snapshots /mnt/@rootfs/.snapshots
+sudo umount /mnt
+sudo reboot
+```
+
+When the system works again, delete the old one: mount as above, then
+`sudo btrfs subvolume delete /mnt/@rootfs.old`. If the system does not boot at all, run the same
+commands from the rescue mode of the installer image. Everything in `@rootfs` goes back, `/var/log`
+included; `/home` and other partitions do not. Never go back while a hibernation image is waiting
+on the swap partition.
+
+An `apt` run that was cut off (a power cut) usually needs no snapshot:
+`sudo dpkg --configure -a`, then `sudo apt install -f`.
 
 **Firmware for AMD graphics.** The installer adds it when it sees the card; if it did not:
 
@@ -65,20 +101,17 @@ sudo apt install firmware-amd-graphics
 ```
 
 **Hibernation** needs a swap partition at least as large as the RAM and Secure Boot off (the kernel
-refuses hibernation under Secure Boot). zswap is turned off, as zram already compresses swap:
+refuses hibernation under Secure Boot). The installer already points the system at the swap
+partition for resuming (`/etc/initramfs-tools/conf.d/resume`). zswap is turned off, as zram already
+compresses swap:
 
 ```sh
 echo 'GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT zswap.enabled=0"' | sudo tee /etc/default/grub.d/zswap.cfg
 sudo update-grub
 ```
 
-**Another system in the boot menu.** GRUB lists other systems only when asked to:
-
-```sh
-sudo apt install os-prober
-echo 'GRUB_DISABLE_OS_PROBER=false' | sudo tee /etc/default/grub.d/os-prober.cfg
-sudo update-grub
-```
+**Another system in the boot menu.** The installer adds other systems it finds by itself. If one
+is missing (a disk that was unplugged at install time), plug it in and run `sudo update-grub`.
 
 ## Removing Dodobian
 
