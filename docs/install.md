@@ -3,6 +3,10 @@
 Dodobian is Debian testing (Forky) with Dodo Desktop and the Dodobian package archive. You install
 plain Debian with Debian's own installer, then turn it into Dodobian with one command.
 
+This guide is for people who have installed Debian before: its text-mode choices, manual
+partitioning and the command line. There is no live image with a graphical installer yet; it is
+planned, and until then Dodobian is not meant for someone installing Linux for the first time.
+
 > Dodobian follows Debian testing, and testing does not get security updates in a timely manner.
 
 ## 1. Debian
