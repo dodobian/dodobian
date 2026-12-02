@@ -1,0 +1,38 @@
+Description: change a wallpaper live on every monitor, not on the first one only
+ Workspaces are numbered across all monitors. In single workspace mode a
+ monitor's desktop shows the wallpaper of workspace single-workspace-number
+ (0 by default), even when that workspace belongs to another monitor; the
+ setting is /backdrop/screenN/monitorX/workspace0/... for every monitor.
+ When it changes, the backdrop manager announces it with workspace 0 itself,
+ and each desktop compared that with the workspace it shows. With one
+ workspace group for all monitors (Xfce's own session) they match; with a
+ group per monitor (labwc in Dodobian gives every monitor desktops of its
+ own) only the monitor owning workspace 0 matches. The others dropped the
+ change, so a wallpaper picked in the settings showed there only after
+ xfdesktop restarted and read the setting again.
+ .
+ A desktop in single workspace mode now also takes the change when its
+ number is the single workspace number. Upstream master still compares the
+ workspaces only.
+Author: The Dodobian authors
+Forwarded: no
+Last-Update: 2026-12-02
+---
+--- a/src/xfce-desktop.c
++++ b/src/xfce-desktop.c
+@@ -450,7 +450,14 @@
+     DBG("entering: monitor=%p, our monitor=%p, workspace=%d, our workspace=%d",
+         monitor, desktop->monitor, xfw_workspace_get_number(workspace),
+         xfw_workspace_get_number(desktop->backdrop_workspace));
+-    if (monitor == desktop->monitor && workspace == desktop->backdrop_workspace) {
++    /* In single workspace mode every desktop of this monitor shows the wallpaper of workspace
++     * single_workspace_num, wherever that workspace is: workspaces are numbered across all
++     * monitors, so with a workspace group per monitor it is often another monitor's. */
++    if (monitor == desktop->monitor
++        && (workspace == desktop->backdrop_workspace
++            || (desktop->single_workspace_mode
++                && (gint)xfw_workspace_get_number(workspace) == desktop->single_workspace_num)))
++    {
+         fetch_backdrop(desktop);
+     }
+ }
