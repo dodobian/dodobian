@@ -42,14 +42,16 @@ if [ -e "$marker" ]; then
 fi
 set --
 if [ -n "${XFW_PRIMARY_MONITOR:-}" ]; then
+	# The variable may come from a user's labwc environment too, unchecked: split on commas and
+	# the spaces around them, skip empty names, and expand no * or ? in them.
 	old_ifs=$IFS
-	IFS=,
+	IFS=', '
+	set -f
 	# shellcheck disable=SC2086 # split the comma-separated list of output names on purpose
-	# Empty names (a leading or doubled comma) are skipped: the variable may come from a user's
-	# labwc environment too.
 	for m in $XFW_PRIMARY_MONITOR; do
 		if [ -n "$m" ]; then set -- "$@" --monitor-priority "$m"; fi
 	done
+	set +f
 	IFS=$old_ifs
 fi
 bg=$(conf_get lock-background)
