@@ -45,8 +45,9 @@ Recommends: accountsservice,
  xfce4-terminal,
 Description: Dodo Desktop, a classic desktop on Wayland
  Dodo Desktop is a classic desktop on Wayland: labwc with desktops of their
- own on every monitor, two xfce4-panel panels on each, a menu, desktop
- icons, the Chamarel look, and everything done with the mouse.
+ own on every monitor, xfce4-panel panels with the windows of each
+ monitor, a menu, desktop icons, the Chamarel look, and everything done
+ with the mouse.
  .
  This metapackage installs the session (dodo-session) and what a desktop
  needs around it: sound (PipeWire), the network (NetworkManager), mounting
