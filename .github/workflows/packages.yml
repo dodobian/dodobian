@@ -44,6 +44,8 @@ jobs:
           - { package: libxfce4windowing, arch: arm64, runner: ubuntu-24.04-arm }
           - { package: xfce4-whiskermenu-plugin, arch: amd64, runner: ubuntu-24.04 }
           - { package: xfce4-whiskermenu-plugin, arch: arm64, runner: ubuntu-24.04-arm }
+          - { package: xfce4-panel, arch: amd64, runner: ubuntu-24.04 }
+          - { package: xfce4-panel, arch: arm64, runner: ubuntu-24.04-arm }
           - { package: xfdesktop4, arch: amd64, runner: ubuntu-24.04 }
           - { package: xfdesktop4, arch: arm64, runner: ubuntu-24.04-arm }
           - { package: labwc, arch: amd64, runner: ubuntu-24.04 }
