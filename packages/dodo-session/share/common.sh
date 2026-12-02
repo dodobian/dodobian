@@ -15,10 +15,11 @@ say() {
 # Value of a key in session.conf: the machine file first, the user's file wins, an empty value
 # ("key =") too, which takes the machine's back to the default. Lines are "key = value"; "#"
 # starts a comment line. The value may hold spaces (a path), not at its ends. The files are read,
-# never sourced.
+# never sourced; each gets a newline added, as editors may save the last line without one (sed
+# would then glue the user's value to the machine's).
 conf_get() {
 	for f in /etc/dodo/session.conf "${XDG_CONFIG_HOME:-$HOME/.config}/dodo/session.conf"; do
-		[ -r "$f" ] && sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$f"
+		[ -r "$f" ] && { cat "$f"; echo; } | sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p"
 	done | sed 's/[[:space:]]*$//' | tail -n 1
 }
 

@@ -25,9 +25,9 @@ mkdir -p "$rt/xdg"
 export XDG_CONFIG_DIRS="$rt/xdg:$DODO_DEFAULTS/xdg:${XDG_CONFIG_DIRS:-/etc/xdg}"
 export DODO_SESSION=1
 
-# session.conf: primary= (desktop icons, one name or a comma-separated list, spaces after the
-# commas allowed).
-primary=$(conf_get primary | sed 's/[[:space:]]*,[[:space:]]*/,/g')
+# session.conf: primary= (desktop icons, one name or a comma-separated list; spaces around the
+# commas and empty names are dropped).
+primary=$(conf_get primary | sed 's/[[:space:]]*,[[:space:]]*/,/g; s/,,*/,/g; s/^,//; s/,$//')
 if [ -n "$primary" ]; then
 	if valid_outputs "$primary"; then
 		export XFW_PRIMARY_MONITOR="$primary"

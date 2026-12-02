@@ -45,10 +45,10 @@ mkdir -p "$run/xdg" "$run/home/.config/dodo" "$run/home/.config/labwc" "$run/sna
 chmod 700 "$run/xdg"
 mkdir -p "$run/home/My Pictures"
 cp /usr/share/backgrounds/dodo/wallpaper-lagoon-dodo-mouse.png "$run/home/My Pictures/lock picture.png"
-# primary = HEADLESS-1, after a name that is not there and a space after the comma: without
+# primary = HEADLESS-1, after a name that is not there, empty names and a space: without
 # primary= the session takes HEADLESS-2 here (a needle showed it), so the panel and lock checks
 # below fail unless primary= is followed.
-printf 'primary = NOPE-9, HEADLESS-1\npinned = HEADLESS-2\nlock-background = %s\n' "$run/home/My Pictures/lock picture.png" \
+printf 'primary = ,NOPE-9,, HEADLESS-1\npinned = HEADLESS-2\nlock-background = %s\n' "$run/home/My Pictures/lock picture.png" \
 	> "$run/home/.config/dodo/session.conf"
 # The user's autostart (read after ours): keep the login-time layer, leave.
 # Then lock the screen as the session does (the lock script, our config through XDG_CONFIG_DIRS):
@@ -174,6 +174,7 @@ follows() { awk -v f="$1" -v v="$2" 'p == f && $0 == v { ok = 1 } { p = $0 } END
 # The password field on the primary monitor: primary = ..., HEADLESS-1 in the session.conf above.
 follows --monitor-priority HEADLESS-1 "$run/gtklock-args" \
 	|| { echo "gtklock does not put the password field on the primary monitor: $(cat "$run/gtklock-args")"; exit 1; }
+! follows --monitor-priority "" "$run/gtklock-args" || { echo "gtklock gets an empty monitor name"; exit 1; }
 # lock-background= of session.conf, a path with spaces, is handed to gtklock whole.
 pic="$run/home/My Pictures/lock picture.png"
 follows --background "$pic" "$run/gtklock-args" \
@@ -231,8 +232,10 @@ done
 sleep 30
 FAKE
 chmod +x "$f/gtklock"
-lockrun() { # LINE: the user's session.conf; leaves gtklock's arguments in args, the log in lock.log
-	printf '%s\n' "$1" > "$run/cfg/dodo/session.conf"
+lockrun() { # LINE [FORMAT]: the user's session.conf (FORMAT %s: no final newline); leaves
+	# gtklock's arguments in args, the log in lock.log
+	# shellcheck disable=SC2059 # the format is ours
+	printf "${2:-%s\n}" "$1" > "$run/cfg/dodo/session.conf"
 	rm -f "$run/xdg3/dodo-locked" "$run/args" "$run/args.pid"
 	env -i PATH="$f:/usr/bin:/bin" HOME="$run/home" XDG_CONFIG_HOME="$run/cfg" XDG_RUNTIME_DIR="$run/xdg3" \
 		FAKE_ARGS="$run/args" /usr/libexec/dodo-session/lock > "$run/lock.log" 2>&1 \
@@ -248,10 +251,11 @@ for bad in "$run/home/My Pictures" "$run/no such.png" "$run/q\"uote.png"; do
 	grep -q "lock-background=.*the default picture is used" "$run/lock.log" \
 		|| { echo "no journal line for lock-background=$bad: $(cat "$run/lock.log")"; exit 1; }
 done
-# An empty value in the user's file takes the machine's back to the default.
+# An empty value in the user's file takes the machine's back to the default, with neither file
+# ending in a newline (as some editors save them).
 cp /etc/dodo/session.conf "$run/etc-session.conf"
-printf 'lock-background = %s\n' "$pic" >> /etc/dodo/session.conf
-lockrun "lock-background ="
+printf 'lock-background = %s' "$pic" >> /etc/dodo/session.conf
+lockrun "lock-background =" %s
 cp "$run/etc-session.conf" /etc/dodo/session.conf
 ! grep -qx -- --background "$run/args" || { echo "an empty lock-background= of the user's does not override the machine's"; exit 1; }
 echo "terminal"

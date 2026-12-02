@@ -8,7 +8,8 @@ dodo-session (0.11.0) unstable; urgency=medium
   * The lock screen takes its picture from lock-background= in
     session.conf, a full path; the blurred lagoon stays the default, now
     from /usr/share/dodo/lock (dodo-theme 0.6.1).
-  * Depends on our xfdesktop4, whose wallpaper settings work under labwc.
+  * Depends on our xfdesktop4, whose wallpaper settings work under labwc
+    and change the wallpaper of every monitor at once.
   * primary= takes spaces after the commas of a list ("DP-2, eDP-1").
 
  -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Wed, 02 Dec 2026 19:24:34 +0400
