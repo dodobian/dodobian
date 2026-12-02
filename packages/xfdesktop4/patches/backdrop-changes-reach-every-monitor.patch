@@ -8,8 +8,9 @@ Description: change a wallpaper live on every monitor, not on the first one only
  workspace group for all monitors (Xfce's own session) they match; with a
  group per monitor (labwc in Dodobian gives every monitor desktops of its
  own) only the monitor owning workspace 0 matches. The others dropped the
- change, so a wallpaper picked in the settings showed there only after
- xfdesktop restarted and read the setting again.
+ change, so a wallpaper picked in the settings showed there only when that
+ desktop next loaded its picture: a workspace switch on that monitor, a
+ change of scale, or a restart of xfdesktop.
  .
  A desktop in single workspace mode now also takes the change when its
  number is the single workspace number. Upstream master still compares the
