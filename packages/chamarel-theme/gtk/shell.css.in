@@ -12,16 +12,25 @@
 .xfce4-panel.background button:checked label { color: @@sel-fg@@; font-weight: bold; }
 #whiskermenu-button label { font-weight: bold; }
 
-/* Menus the panel opens (tray icons, Places, the panel's own): GTK 3 styles them as children of
-   the panel, so the panel's label colour reaches them; they take the shell's colours, like the
-   Applications menu, and stay one layer with it over the applications. */
+/* Menus the panel and the Applications menu open (tray icons, Places, the panel's own, a right
+   click on an application): GTK 3 styles a menu as a child of the widget it is attached to, so the
+   panel's label colour reaches it; they take the shell's colours, like the Applications menu, and
+   stay one layer with it over the applications. A menu attached to nothing matches none of these:
+   Dodobian's xfce4-panel attaches Places and its own menu. */
 .xfce4-panel.background menu,
-.xfce4-panel.background .menu { background-color: @@win@@; color: @@text@@; border: 1px solid @@border@@; }
-.xfce4-panel.background menu menuitem { color: @@text@@; }
-.xfce4-panel.background menu menuitem:hover { background-color: @@hover@@; }
-.xfce4-panel.background menu menuitem label { color: inherit; }
-.xfce4-panel.background menu menuitem:disabled { color: @@muted@@; }
-.xfce4-panel.background menu separator { background-color: @@line@@; }
+.xfce4-panel.background .menu,
+#whiskermenu-window menu,
+#whiskermenu-window .menu { background-color: @@win@@; color: @@text@@; border: 1px solid @@border@@; }
+.xfce4-panel.background menu menuitem,
+#whiskermenu-window menu menuitem { color: @@text@@; }
+.xfce4-panel.background menu menuitem:hover,
+#whiskermenu-window menu menuitem:hover { background-color: @@hover@@; }
+.xfce4-panel.background menu menuitem label,
+#whiskermenu-window menu menuitem label { color: inherit; }
+.xfce4-panel.background menu menuitem:disabled,
+#whiskermenu-window menu menuitem:disabled { color: @@muted@@; }
+.xfce4-panel.background menu separator,
+#whiskermenu-window menu separator { background-color: @@line@@; }
 
 /* The windows of this monitor: a raised button each, a primary bar under the active one */
 .xfce4-panel .tasklist button { margin: 3px 2px; padding: 0 9px; background-color: @@btn@@;
