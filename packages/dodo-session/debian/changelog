@@ -1,3 +1,18 @@
+dodo-session (0.11.0) unstable; urgency=medium
+
+  * Panels: the primary monitor keeps the top and the bottom panel, every
+    other monitor gets one bottom panel with its windows, its desktops and
+    the clock at the edge, as a second monitor's taskbar in Windows. The
+    tray and the sound plugin stay on the primary, the monitor the desktop
+    icons go to.
+  * The lock screen takes its picture from lock-background= in
+    session.conf, a full path; the blurred lagoon stays the default, now
+    from /usr/share/dodo/lock (dodo-theme 0.6.1).
+  * Depends on our xfdesktop4, whose wallpaper settings work under labwc.
+  * primary= takes spaces after the commas of a list ("DP-2, eDP-1").
+
+ -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Wed, 02 Dec 2026 19:24:34 +0400
+
 dodo-session (0.10.0) unstable; urgency=medium
 
   * Snapping windows: Super+Alt and an arrow snaps the window to half of

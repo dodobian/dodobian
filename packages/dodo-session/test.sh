@@ -10,7 +10,10 @@
 #     (AddDesktop, RemoveDesktop, GoToDesktop add=: patch 0004; ToggleDesktopOverview: 0006), which
 #     the archive's labwc drops;
 #   - the login-time files are valid: the xfdesktop wallpaper defaults (XML, one entry per output);
-#     the panel layout names every output twice (a top and a bottom panel) and is valid XML;
+#     the panel layout is valid XML, gives the primary (primary= in session.conf, a list with a
+#     missing name first) a top and a bottom panel and lists them first, the other output one
+#     bottom panel with the clock at its right edge; the sound plugin, one per panel process,
+#     only on the primary; every plugin a panel lists is defined, and none is left over;
 #   - the session log says labwc exited cleanly, warns that this labwc is not our build, and
 #     ignores the old pinned= key.
 #   - the Whisker menu settings are in its defaults.rc, show only the buttons we run, and none of
@@ -26,7 +29,10 @@
 #   - the lock script: it leaves an existing lock alone, locks over a stale marker, waits for a
 #     gtklock that has not locked yet,
 #     returns only once gtklock has locked, and
-#     gives the password field to the primary monitor.
+#     gives the password field to the primary monitor and the picture of lock-background= as one
+#     argument; alone, with a fake gtklock: it skips a lock-background= that is a folder, missing
+#     or holds a quote, with a line in the log, and an empty one in the user's file overrides the
+#     machine's.
 apt-get install -y -qq --no-install-recommends libxml2-utils libglib2.0-bin >/dev/null
 
 echo "scripts"
@@ -37,7 +43,13 @@ names=$(dpkg -L dodo-session | while read -r f; do [ -f "$f" ] && grep -lE "Virt
 run=$(mktemp -d)
 mkdir -p "$run/xdg" "$run/home/.config/dodo" "$run/home/.config/labwc" "$run/snap"
 chmod 700 "$run/xdg"
-printf 'primary = HEADLESS-2\npinned = HEADLESS-1\n' > "$run/home/.config/dodo/session.conf"
+mkdir -p "$run/home/My Pictures"
+cp /usr/share/backgrounds/dodo/wallpaper-lagoon-dodo-mouse.png "$run/home/My Pictures/lock picture.png"
+# primary = HEADLESS-1, after a name that is not there and a space after the comma: without
+# primary= the session takes HEADLESS-2 here (a needle showed it), so the panel and lock checks
+# below fail unless primary= is followed.
+printf 'primary = NOPE-9, HEADLESS-1\npinned = HEADLESS-2\nlock-background = %s\n' "$run/home/My Pictures/lock picture.png" \
+	> "$run/home/.config/dodo/session.conf"
 # The user's autostart (read after ours): keep the login-time layer, leave.
 # Then lock the screen as the session does (the lock script, our config through XDG_CONFIG_DIRS):
 # once, which returns only when locked, and again, which must leave that lock alone. Keep a picture
@@ -58,7 +70,7 @@ kill \$fake; wait \$fake; rm -f "\$XDG_RUNTIME_DIR/dodo-locked"
 /usr/libexec/dodo-session/lock > $run/gtklock.log 2>&1 && touch $run/lock1
 [ -e "\$XDG_RUNTIME_DIR/dodo-locked" ] && touch $run/held1
 pgrep -x gtklock > $run/pids1
-tr '\\0' ' ' < /proc/\$(pgrep -x gtklock)/cmdline > $run/gtklock-args
+tr '\\0' '\\n' < /proc/\$(pgrep -x gtklock)/cmdline > $run/gtklock-args
 /usr/libexec/dodo-session/lock >> $run/gtklock.log 2>&1 && touch $run/lock2
 pgrep -x gtklock > $run/pids2
 sleep 1; [ -d /test-out ] && grim /test-out/lock-screen.png
@@ -93,7 +105,21 @@ grep -q 'name="single-workspace-mode" type="bool" value="true"' "$x"  # desktops
 p="$s/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml"
 xmllint --noout "$p"
 [ "$(grep -c 'name="output-name" type="string" value="HEADLESS-1"' "$p")" = 2 ]
-[ "$(grep -c 'name="output-name" type="string" value="HEADLESS-2"' "$p")" = 2 ]
+[ "$(grep -c 'name="output-name" type="string" value="HEADLESS-2"' "$p")" = 1 ]
+first=$(xmllint --xpath 'string(/channel/property[@name="panels"]/value[1]/@value)' "$p")
+[ "$(xmllint --xpath "string(/channel/property[@name=\"panels\"]/property[@name=\"panel-$first\"]/property[@name=\"output-name\"]/@value)" "$p")" = HEADLESS-1 ] \
+	|| { echo "the primary's panels are not first"; exit 1; }
+[ "$(grep -c 'type="string" value="pulseaudio"' "$p")" = 1 ] || { echo "not one sound plugin"; exit 1; }
+[ "$(grep -c 'type="string" value="clock"' "$p")" = 2 ] || { echo "not one clock per output"; exit 1; }
+# Every plugin a panel lists is defined and every one defined is listed: xfce4-panel asks at login
+# what to do with a listed plugin it cannot find.
+used=$(xmllint --xpath '//property[@name="plugin-ids"]/value/@value' "$p" | tr ' ' '\n' | sed -n 's/^value="\([0-9]*\)"$/\1/p' | sort -n)
+defined=$(xmllint --xpath '/channel/property[@name="plugins"]/property/@name' "$p" | tr ' ' '\n' | sed -n 's/^name="plugin-\([0-9]*\)"$/\1/p' | sort -n)
+[ -n "$used" ] && [ "$used" = "$defined" ] || { echo "panel plugin ids and plugin definitions differ"; exit 1; }
+# The other monitor's clock is the last plugin of its panel, at the right edge.
+last=$(xmllint --xpath '/channel/property[@name="panels"]/property[property[@name="output-name"]/@value="HEADLESS-2"]/property[@name="plugin-ids"]/value[last()]/@value' "$p" | sed -n 's/.*value="\([0-9]*\)".*/\1/p')
+[ "$(xmllint --xpath "string(/channel/property[@name=\"plugins\"]/property[@name=\"plugin-$last\"]/@value)" "$p")" = clock ] \
+	|| { echo "the other monitor's clock is not at the right edge of its panel"; exit 1; }
 grep -q 'value="/usr/share/dodo/panel/dodo-screenshot.desktop"' "$p"
 [ -r /usr/share/dodo/panel/dodo-screenshot.desktop ]
 
@@ -142,9 +168,16 @@ cat "$run/gtklock.log"
 [ "$(wc -l < "$run/pids1")" = 1 ] || { echo "the lock script left $(wc -l < "$run/pids1") gtklock running"; exit 1; }
 [ -e "$run/lock2" ] || { echo "the lock script fails when the screen is already locked"; exit 1; }
 cmp -s "$run/pids1" "$run/pids2" || { echo "the lock script started a second gtklock over a lock"; exit 1; }
-# The password field on the primary monitor: primary = HEADLESS-2 in the session.conf above.
-grep -q -- "--monitor-priority HEADLESS-2 " "$run/gtklock-args" \
+# follows FLAG VALUE FILE: a line VALUE right after a line FLAG (one argument a line), so a value
+# with spaces reached gtklock as one argument.
+follows() { awk -v f="$1" -v v="$2" 'p == f && $0 == v { ok = 1 } { p = $0 } END { exit !ok }' "$3"; }
+# The password field on the primary monitor: primary = ..., HEADLESS-1 in the session.conf above.
+follows --monitor-priority HEADLESS-1 "$run/gtklock-args" \
 	|| { echo "gtklock does not put the password field on the primary monitor: $(cat "$run/gtklock-args")"; exit 1; }
+# lock-background= of session.conf, a path with spaces, is handed to gtklock whole.
+pic="$run/home/My Pictures/lock picture.png"
+follows --background "$pic" "$run/gtklock-args" \
+	|| { echo "gtklock does not get lock-background=: $(cat "$run/gtklock-args")"; exit 1; }
 # Without AccountsService (as here) the userinfo module only warns; these are the real failures.
 if grep -i -E "(module|style|config) loading failed|failed to lock|executing .* failed" "$run/gtklock.log"; then
 	echo "gtklock reported a failure"; exit 1
@@ -182,6 +215,45 @@ grep -qx "command-lockscreen=/usr/libexec/dodo-session/power lock" "$w" \
 	|| { echo "the Lock button does not run power lock"; exit 1; }
 grep -q "^lock) exec loginctl lock-session ;;" /usr/libexec/dodo-session/power \
 	|| { echo "power lock does not lock the session"; exit 1; }
+echo "lock-background"
+# The lock script alone, with a fake gtklock that writes its arguments one a line and locks.
+f="$run/fakebin"
+mkdir -p "$f" "$run/xdg3" "$run/cfg/dodo"
+chmod 700 "$run/xdg3"
+cat > "$f/gtklock" <<'FAKE'
+#!/bin/sh
+echo $$ > "$FAKE_ARGS.pid"
+printf '%s\n' "$@" > "$FAKE_ARGS"
+while [ $# -gt 1 ]; do
+	[ "$1" = -L ] && sh -c "$2"
+	shift
+done
+sleep 30
+FAKE
+chmod +x "$f/gtklock"
+lockrun() { # LINE: the user's session.conf; leaves gtklock's arguments in args, the log in lock.log
+	printf '%s\n' "$1" > "$run/cfg/dodo/session.conf"
+	rm -f "$run/xdg3/dodo-locked" "$run/args" "$run/args.pid"
+	env -i PATH="$f:/usr/bin:/bin" HOME="$run/home" XDG_CONFIG_HOME="$run/cfg" XDG_RUNTIME_DIR="$run/xdg3" \
+		FAKE_ARGS="$run/args" /usr/libexec/dodo-session/lock > "$run/lock.log" 2>&1 \
+		|| { echo "the lock script failed: $(cat "$run/lock.log")"; exit 1; }
+	kill "$(cat "$run/args.pid")"
+}
+lockrun "lock-background = $pic"
+follows --background "$pic" "$run/args" || { echo "the lock script splits lock-background=: $(cat "$run/args")"; exit 1; }
+: > "$run/q\"uote.png"
+for bad in "$run/home/My Pictures" "$run/no such.png" "$run/q\"uote.png"; do
+	lockrun "lock-background = $bad"
+	! grep -qx -- --background "$run/args" || { echo "gtklock gets lock-background=$bad"; exit 1; }
+	grep -q "lock-background=.*the default picture is used" "$run/lock.log" \
+		|| { echo "no journal line for lock-background=$bad: $(cat "$run/lock.log")"; exit 1; }
+done
+# An empty value in the user's file takes the machine's back to the default.
+cp /etc/dodo/session.conf "$run/etc-session.conf"
+printf 'lock-background = %s\n' "$pic" >> /etc/dodo/session.conf
+lockrun "lock-background ="
+cp "$run/etc-session.conf" /etc/dodo/session.conf
+! grep -qx -- --background "$run/args" || { echo "an empty lock-background= of the user's does not override the machine's"; exit 1; }
 echo "terminal"
 t=$(env -i HOME="$run/home" PATH=/usr/bin:/bin XDG_CONFIG_DIRS=/usr/share/dodo/xdg:/etc/xdg xdg-terminal-exec --print-id)
 [ "$t" = xfce4-terminal.desktop ] || { echo "default terminal is $t"; exit 1; }

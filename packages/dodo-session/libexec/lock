@@ -18,7 +18,11 @@
 #   - The password field goes on the primary monitor, primary= of session.conf, which the session
 #     hands to systemd as XFW_PRIMARY_MONITOR (an output name or a comma-separated list of them);
 #     without it, gtklock puts it on its first monitor.
+#   - The picture behind it is lock-background= of session.conf, when the file can be read; else
+#     the one our gtklock config names, the blurred Dodo wallpaper. A path with " or \ is refused:
+#     gtklock puts it into CSS as url("..."), unescaped, and would show no picture without a word.
 set -eu
+. /usr/share/dodo-session/common.sh
 uid=$(id -u)
 rt=${XDG_RUNTIME_DIR:?lock: XDG_RUNTIME_DIR is not set}
 marker=$rt/dodo-locked
@@ -44,6 +48,18 @@ if [ -n "${XFW_PRIMARY_MONITOR:-}" ]; then
 	for m in $XFW_PRIMARY_MONITOR; do set -- "$@" --monitor-priority "$m"; done
 	IFS=$old_ifs
 fi
+bg=$(conf_get lock-background)
+case $bg in
+'') ;;
+*'"'* | *\\*) say "lock-background=$bg holds \" or \\, which gtklock cannot take: the default picture is used" ;;
+*)
+	if [ -f "$bg" ] && [ -r "$bg" ]; then
+		set -- "$@" --background "$bg"
+	else
+		say "lock-background=$bg cannot be read: the default picture is used"
+	fi
+	;;
+esac
 i=0
 starts=0
 started_at=-10

@@ -12,12 +12,14 @@ say() {
 	printf '%s %s: %s\n' "$(date +%H:%M:%S)" "${0##*/}" "$*" >&2
 }
 
-# Value of a key in session.conf: the machine file first, the user's file wins.
-# Lines are "key = value"; "#" starts a comment line. The files are read, never sourced.
+# Value of a key in session.conf: the machine file first, the user's file wins, an empty value
+# ("key =") too, which takes the machine's back to the default. Lines are "key = value"; "#"
+# starts a comment line. The value may hold spaces (a path), not at its ends. The files are read,
+# never sourced.
 conf_get() {
 	for f in /etc/dodo/session.conf "${XDG_CONFIG_HOME:-$HOME/.config}/dodo/session.conf"; do
-		[ -r "$f" ] && sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\([^[:space:]]*\)[[:space:]]*$/\1/p" "$f"
-	done | tail -n 1
+		[ -r "$f" ] && sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$f"
+	done | sed 's/[[:space:]]*$//' | tail -n 1
 }
 
 # Output names go into generated XML and JSON: letters, digits and - _ . only

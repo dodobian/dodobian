@@ -16,7 +16,8 @@ wall=/usr/share/backgrounds/dodo/wallpaper-lagoon-dodo-mouse.png
 # xfdesktop numbers them across all monitors, so every desktop of a monitor shows the wallpaper
 # of its desktop 0 (single-workspace-mode). A user's own choice (~/.config/xfce4/xfconf) wins
 # per property.
-outputs=$(wlr-randr --json 2>/dev/null | jq -r '.[] | select(.enabled) | .name' 2>/dev/null)
+layout=$(wlr-randr --json 2>/dev/null)
+outputs=$(printf '%s' "$layout" | jq -r '.[] | select(.enabled) | .name' 2>/dev/null)
 x="$rt/xdg/xfce4/xfconf/xfce-perchannel-xml"
 mkdir -p "$x"
 {
@@ -43,14 +44,39 @@ mkdir -p "$x"
 	printf '    </property>\n  </property>\n</channel>\n'
 } > "$x/xfce4-desktop.xml"
 
-# xfce4-panel places a panel by output name too: two panels on every output present.
+# xfce4-panel places a panel by output name too: the full panels on the primary output, a bottom
+# one on every other. The primary is the one libxfce4windowing picks for the desktop icons: the
+# first name of XFW_PRIMARY_MONITOR present, else a laptop panel, else the output at 0,0, else the
+# first.
 panel_outputs=
 for o in $outputs; do
 	valid_outputs "$o" && panel_outputs="$panel_outputs $o"
 done
-if [ -n "$panel_outputs" ]; then
+primary=
+for o in $(printf '%s' "${XFW_PRIMARY_MONITOR:-}" | tr ',' ' '); do
+	case " $panel_outputs " in *" $o "*) primary=$o; break ;; esac
+done
+if [ -z "$primary" ]; then
+	for o in $panel_outputs; do
+		case $o in LVDS* | eDP* | PANEL) primary=$o; break ;; esac
+	done
+fi
+if [ -z "$primary" ]; then
+	origin=$(printf '%s' "$layout" | jq -r '.[] | select(.enabled and .position.x == 0 and .position.y == 0) | .name' 2>/dev/null)
+	for o in $origin; do
+		case " $panel_outputs " in *" $o "*) primary=$o ;; esac
+	done
+fi
+if [ -z "$primary" ]; then
+	for o in $panel_outputs; do primary=$o; break; done
+fi
+if [ -n "$primary" ]; then
+	others=
+	for o in $panel_outputs; do
+		[ "$o" = "$primary" ] || others="$others $o"
+	done
 	# shellcheck disable=SC2086 # a list of checked output names
-	"$DODO_LIB/panel-defaults" $panel_outputs > "$x/xfce4-panel.xml" \
+	"$DODO_LIB/panel-defaults" "$primary" $others > "$x/xfce4-panel.xml" \
 		|| say "could not write the panel layout"
 else
 	say "no outputs: the panel starts with its own defaults"
