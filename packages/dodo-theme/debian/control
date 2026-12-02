@@ -12,6 +12,8 @@ Rules-Requires-Root: no
 Package: dodo-theme
 Architecture: all
 Depends: ${misc:Depends}, chamarel-gtk-theme, chamarel-labwc-theme, bibata-cursor-theme
+# The lock screen picture moved to /usr/share/dodo/lock: older sessions look for it in the old place.
+Breaks: dodo-session (<< 0.11.0)
 Recommends: labwc, waybar
 Description: Dodo look: the Chamarel style, wallpaper, marks and terminal colours
  What makes the Dodo desktop look like itself: it brings the Chamarel

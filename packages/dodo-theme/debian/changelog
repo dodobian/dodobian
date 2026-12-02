@@ -1,3 +1,12 @@
+dodo-theme (0.6.1) unstable; urgency=medium
+
+  * The blurred lagoon of the lock screen moves to /usr/share/dodo/lock:
+    in /usr/share/backgrounds/dodo it showed among the wallpapers in the
+    desktop's settings, which offer every picture of that folder.
+    Breaks dodo-session before 0.11.0, which looks for it in the old place.
+
+ -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Wed, 02 Dec 2026 19:42:34 +0400
+
 dodo-theme (0.6.0) unstable; urgency=medium
 
   * A blurred copy of the lagoon wallpaper for the lock screen, made from
