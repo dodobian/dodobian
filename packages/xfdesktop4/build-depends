@@ -1,0 +1,2 @@
+# Extra Build-Depends added to the Debian package for our patches, one per line.
+libxfce4windowing-0-dev (>= 4.20.6)
