@@ -202,6 +202,12 @@ u=/usr/lib/systemd/user/dodo-idle.service
 grep -qx "WorkingDirectory=/" "$u" || { echo "dodo-idle.service runs gtklock outside /"; exit 1; }
 # Killed with swayidle, gtklock would leave a locked screen with no password field.
 grep -qx "KillMode=process" "$u" || { echo "dodo-idle.service would kill a running gtklock"; exit 1; }
+# Programs started from the panels or the desktop icons stay in that unit's control group: a
+# restart of the unit must not kill them.
+for u2 in dodo-panel dodo-xfdesktop; do
+	grep -qx "KillMode=process" "/usr/lib/systemd/user/$u2.service" \
+		|| { echo "$u2.service would kill the programs started from it"; exit 1; }
+done
 sed -n 's/^ExecStart=//p' "$u" > "$run/idle-exec"
 LC_ALL=C grep -o '/usr/[a-z/-]*' "$run/idle-exec" > "$run/idle-bins" || true
 [ -s "$run/idle-bins" ] || { echo "dodo-idle.service runs nothing by an absolute path"; exit 1; }
