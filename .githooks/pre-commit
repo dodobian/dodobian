@@ -8,11 +8,12 @@
 #   2. no secrets in what is staged (gitleaks) - a missing gitleaks blocks the commit, because a
 #      silent skip would read as "no secrets";
 #   3. every shell script passes shellcheck (tools/shellcheck-all.sh, the same list CI lints);
-#   4. the tests that take seconds, run on a snapshot of what is being committed (the index), never on
-#      the working tree: the theme check (brand/tools/theme.py --check) when brand/ or packages/
-#      change, the hook tests (tools/test-hooks.sh) when .githooks/ or tools/ change; and the archive
-#      tests (apt/test.sh, docker, about three minutes) when apt/ changes; they need git, so they run
-#      on the working tree, which must then hold exactly what is staged in apt/.
+#   4. tests, by what the commit changes: the theme check (brand/tools/theme.py --check, a fraction of
+#      a second) for brand/ and packages/, the hook tests (tools/test-hooks.sh, seconds) for
+#      .githooks/ and tools/, both on a snapshot of what is being committed (the index), never on the
+#      working tree; and the archive tests (apt/test.sh, docker, a few minutes) for the paths CI's
+#      apt.yml watches, which need git and so run on the working tree, refused unless it holds
+#      exactly what is staged there.
 # Package tests need a build and run in CI on every push to dev (CONTRIBUTING.md). Each refusal
 # says what was not checked and why. `git commit --no-verify` skips all of it, the secret scan
 # included, and is not to be used.
@@ -50,36 +51,53 @@ case $rc in
 *) refuse "could not run shellcheck (exit $rc): shell scripts were NOT checked" ;;
 esac
 
-# 4. The snapshot honours GIT_INDEX_FILE, so `git commit -a` and `git commit <path>` are seen as committed.
-staged=$(git diff --cached --name-only) || stop "cannot list the staged files: the tests did NOT run"
-snap=$(mktemp -d "${TMPDIR:-/tmp}/pre-commit.XXXXXX") || stop "cannot make a snapshot: the tests did NOT run"
-trap 'rm -rf "$snap"' EXIT
-trap 'exit 130' INT TERM HUP
-git checkout-index -a --prefix="$snap/" || stop "cannot snapshot the index: the tests did NOT run"
-if printf '%s\n' "$staged" | grep -q -e '^brand/' -e '^packages/'; then
+# 4. Each trigger asks git about its own paths: a rename counts at both ends, any name as it is.
+changes() { ! git diff --cached --quiet --no-renames -- "$@"; }
+# The commands below run git in repositories of their own: none of the hook's git variables may
+# point them at this one.
+clean_env() {
+	env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_PREFIX -u GIT_OBJECT_DIRECTORY \
+		-u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT "$@"
+}
+theme=; hooks=; archive=
+if changes brand/ packages/; then theme=1; fi
+if changes .githooks/ tools/; then hooks=1; fi
+apt_paths="apt/ packages/build.sh packages/dodobian-archive-keyring/" # as .github/workflows/apt.yml
+# shellcheck disable=SC2086 # three paths without spaces
+if changes $apt_paths; then archive=1; fi
+if [ -n "$theme$hooks$archive" ]; then
+	# Logs outside the snapshot: nothing written from the index decides where they go.
+	logs=$(mktemp -d "${TMPDIR:-/tmp}/pre-commit-logs.XXXXXX") || stop "cannot make a directory for logs: the tests did NOT run"
+	trap 'rm -rf "$logs" "${snap:-}"' EXIT
+	trap 'exit 130' INT TERM HUP
+fi
+if [ -n "$theme$hooks" ]; then
+	# The snapshot honours GIT_INDEX_FILE, so `git commit -a` and `git commit <path>` are seen as committed.
+	snap=$(mktemp -d "${TMPDIR:-/tmp}/pre-commit.XXXXXX") || stop "cannot make a snapshot: the tests did NOT run"
+	git checkout-index -a --prefix="$snap/" || stop "cannot snapshot the index: the tests did NOT run"
+fi
+if [ -n "$theme" ]; then
 	if ! command -v python3 >/dev/null; then
 		refuse "python3 is missing: the theme check did NOT run"
-	elif ! python3 "$snap/brand/tools/theme.py" --check >"$snap/.theme.log" 2>&1; then
-		cat "$snap/.theme.log" >&2
+	elif ! python3 "$snap/brand/tools/theme.py" --check >"$logs/theme" 2>&1; then
+		cat "$logs/theme" >&2
 		refuse "the theme check failed (above): regenerate with brand/tools/theme.py and stage the result"
 	fi
 fi
-if printf '%s\n' "$staged" | grep -q -e '^\.githooks/' -e '^tools/'; then
+if [ -n "$hooks" ]; then
 	if [ -n "${DODOBIAN_HOOK_TEST:-}" ]; then
-		: # inside tools/test-hooks.sh itself: the hook tests do not run themselves again
-	# A hook runs with git's own variables pointing at this repository: the tests make their own.
-	elif ! env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_PREFIX -u GIT_OBJECT_DIRECTORY \
-		"$snap/tools/test-hooks.sh" >"$snap/.hooks.log" 2>&1; then
-		grep -e '^FAIL' -e 'failed$' "$snap/.hooks.log" >&2 || tail -n 15 "$snap/.hooks.log" >&2
+		echo "pre-commit: hook tests skipped: DODOBIAN_HOOK_TEST is set (inside tools/test-hooks.sh)" >&2
+	elif ! clean_env "$snap/tools/test-hooks.sh" >"$logs/hooks" 2>&1; then
+		grep -e '^FAIL' -e 'failed$' "$logs/hooks" >&2 || tail -n 15 "$logs/hooks" >&2
 		refuse "the hook tests failed (above): tools/test-hooks.sh"
 	fi
 fi
-if printf '%s\n' "$staged" | grep -q '^apt/'; then
-	if ! git diff --quiet -- apt/; then
-		refuse "apt/ has unstaged changes: the archive tests run on the working tree, so stage all of apt/ or stash the rest"
-	elif ! env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_PREFIX -u GIT_OBJECT_DIRECTORY \
-		apt/test.sh >"$snap/.apt.log" 2>&1; then
-		grep -e '^FAIL' -e 'failed$' "$snap/.apt.log" >&2 || tail -n 15 "$snap/.apt.log" >&2
+if [ -n "$archive" ]; then
+	# shellcheck disable=SC2086 # three paths without spaces
+	if ! git diff --quiet -- $apt_paths || [ -n "$(git ls-files --others --exclude-standard -- $apt_paths)" ]; then
+		refuse "unstaged or untracked files in $apt_paths: the archive tests run on the working tree, so stage them or stash them"
+	elif ! clean_env apt/test.sh >"$logs/apt" 2>&1; then
+		grep -e '^FAIL' -e 'failed$' "$logs/apt" >&2 || tail -n 15 "$logs/apt" >&2
 		refuse "the archive tests failed or could not run (above): apt/test.sh"
 	fi
 fi

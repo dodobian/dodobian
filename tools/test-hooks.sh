@@ -6,11 +6,11 @@
 # hooks and tools of this working tree. Each case is a commit that must go through or be refused.
 #
 # Usage: tools/test-hooks.sh       exit 0 when every case behaves, 1 otherwise
-# Needs git, shellcheck, gitleaks.
+# Needs git, shellcheck, gitleaks, python3.
 set -eu
 export LC_ALL=C
 root=$(cd "$(dirname "$0")/.." && pwd)
-for t in git shellcheck gitleaks; do
+for t in git shellcheck gitleaks python3; do
 	command -v "$t" >/dev/null || { echo "test-hooks: $t is missing: tested nothing" >&2; exit 2; }
 done
 work=$(mktemp -d "${TMPDIR:-/tmp}/test-hooks.XXXXXX")
@@ -126,6 +126,21 @@ commit "apt/ staged, the archive tests pass: goes through" pass "chore: a note i
 put apt/other.txt "x"
 printf 'unstaged\n' >>apt/note.txt
 commit "apt/ staged with unstaged changes in apt/: refused" fail "chore: half of apt"
+put apt/other.txt "x"
+printf 'x\n' >apt/untracked.txt
+commit "apt/ staged with an untracked file in apt/: refused" fail "chore: apt and a stray file"
+rm -f apt/untracked.txt
+put apt/fail "x"
+git commit -q --no-verify -m "chore: the archive tests fail from here on"
+git mv apt/note.txt docs/apt-note.txt
+commit "a file moved out of apt/: the archive tests run (and fail)" fail "chore: move a note out of apt"
+put packages/dodobian-archive-keyring/x "x"
+commit "the keyring package changed: the archive tests run (and fail)" fail "chore: touch the keyring package"
+put "tools/caf$(printf '\303\251').txt" "x"
+put tools/fail "x"
+DODOBIAN_HOOK_TEST='' commit "a non-ASCII name in tools/: the hook tests run (and fail)" fail "chore: a note with an accent"
+git rm -q apt/fail
+git commit -q --no-verify -m "chore: the archive tests pass again"
 
 echo "== commit-msg"
 for m in "Add a file" "feat: Add a file" "feat: add a file." "feature: add a file" "feat(Scope): add a file" \
