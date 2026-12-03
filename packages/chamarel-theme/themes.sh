@@ -32,7 +32,9 @@ while read -r theme apps shell; do
 
 	cp "gtk/apps-$apps.css" "$d/gtk-3.0/apps.css"
 	cp "gtk/shell-$shell.css" "$d/gtk-3.0/shell.css"
-	printf '@import url("file://%s/%s/gtk-3.0/gtk.css");\n@import url("apps.css");\n@import url("shell.css");\n' \
+	# Title bars of 32 px, GTK 3 only (no colours, the same in every theme)
+	cp gtk/titlebars.css "$d/gtk-3.0/titlebars.css"
+	printf '@import url("file://%s/%s/gtk-3.0/gtk.css");\n@import url("apps.css");\n@import url("shell.css");\n@import url("titlebars.css");\n' \
 		"$base" "$adw" > "$d/gtk-3.0/gtk.css"
 	# GTK 4 has no panel of ours, so only the applications' colours.
 	cp "gtk/apps-$apps.css" "$d/gtk-4.0/apps.css"

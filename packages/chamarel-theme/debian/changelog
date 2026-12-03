@@ -1,3 +1,12 @@
+chamarel-theme (0.1.4) unstable; urgency=medium
+
+  * GTK 3 title bars drawn by applications (header bars: the file chooser,
+    GNOME programs on GTK 3) are 32 px, level with the labwc title bar,
+    instead of adw-gtk3's 46 px: smaller buttons and entries in them, and
+    room for a subtitle only when one is shown. GTK 4 keeps its own sizes.
+
+ -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Thu, 03 Dec 2026 22:00:00 +0400
+
 chamarel-theme (0.1.3) unstable; urgency=medium
 
   * The menus the Applications menu opens (a right click on an application)
