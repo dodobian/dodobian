@@ -57,14 +57,17 @@ EOF
 fi
 
 # A newer Debian revision replaces our rebuilds silently on upgrade: say so instead of failing quietly.
-for p in labwc libxfce4windowing-0-0; do
+for p in labwc libxfce4windowing-0-0 xfce4-panel xfce4-whiskermenu-plugin xfdesktop4; do
 	v=$(dpkg-query -W -f='${Version}' "$p" 2>/dev/null) || continue
 	case $v in
 	*dodobian*) ;;
 	*)
 		case $p in
 		labwc) what="no rounded corners or shadows" ;;
-		*) what="desktop icons ignore primary=" ;;
+		libxfce4windowing-0-0) what="desktop icons ignore primary=" ;;
+		xfce4-panel) what="the Places menu and the panel's own menu do not take the panel's colours" ;;
+		xfce4-whiskermenu-plugin) what="the applications menus of several panels show each other's buttons" ;;
+		*) what="wallpapers change on one monitor only" ;;
 		esac
 		say "warning: $p $v is not a Dodobian build: $what"
 		;;
