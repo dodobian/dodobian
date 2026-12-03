@@ -18,7 +18,8 @@
 #     ignores the old pinned= key.
 #   - the Whisker menu settings are in its defaults.rc, show only the buttons we run, and none of
 #     them is in the panel layout, where Whisker would read past them;
-#   - the gschema override compiles, and the GTK theme, icon theme, cursor, labwc theme and menu
+#   - the gschema override compiles and is in effect (the theme, the three title bar buttons), and
+#     the GTK theme, icon theme, cursor, labwc theme and menu
 #     icon it names, and the icon theme labwc and fuzzel name,
 #     are installed;
 #   - the lock screen: gtklock locks the headless session with our config (found through
@@ -140,6 +141,14 @@ done
 # whole override with only a warning, and a missing theme falls back without a word.
 echo "look"
 glib-compile-schemas --strict --dry-run /usr/share/glib-2.0/schemas || { echo "the gschema override does not compile"; exit 1; }
+# The defaults as programs read them (compiled by the dpkg trigger): the theme shows the override was
+# taken whole, the button layout gives self-drawn title bars the buttons labwc draws.
+default_is() {
+	got=$(GSETTINGS_BACKEND=memory gsettings get "$1" "$2")
+	[ "$got" = "$3" ] || { echo "default $1 $2 is $got, not $3"; exit 1; }
+}
+default_is org.gnome.desktop.interface gtk-theme "'Chamarel'"
+default_is org.gnome.desktop.wm.preferences button-layout "':minimize,maximize,close'"
 for v in gtk-theme icon-theme cursor-theme; do
 	t=$(sed -n "s/^$v='\\(.*\\)'$/\\1/p" /usr/share/glib-2.0/schemas/20_dodo-session.gschema.override)
 	d=/usr/share/themes; [ "$v" = gtk-theme ] || d=/usr/share/icons

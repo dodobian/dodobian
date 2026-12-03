@@ -1,3 +1,12 @@
+dodo-session (0.11.2) unstable; urgency=medium
+
+  * Programs that draw their own title bar, Firefox among them, show
+    minimize, maximize and close on the right, as labwc does on every other
+    window, instead of GNOME's close button alone. Depend on
+    gsettings-desktop-schemas, which holds the settings the defaults name.
+
+ -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Thu, 03 Dec 2026 14:00:00 +0400
+
 dodo-session (0.11.1) unstable; urgency=medium
 
   * Depend on the Dodobian build of xfce4-panel, whose Places menu and own
