@@ -57,7 +57,9 @@ export XDG_RUNTIME_DIR="$run/xdg" HOME="$run/home" XDG_CONFIG_DIRS="$run/default
 	WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_RENDERER=pixman LANG=C.UTF-8
 rc=0
 timeout 120 dbus-run-session -- labwc -C "$run/config" -s "sh $run/scenario.sh" > "$run/log" 2>&1 || rc=$?
-[ -d /test-out ] && cp "$run/log" "$run/panel.log" /test-out/ 2>/dev/null
+for f in "$run/log" "$run/panel.log"; do
+	[ -d /test-out ] && [ -f "$f" ] && cp "$f" /test-out/ || true
+done
 
 if [ ! -s "$run/counts" ]; then
 	echo "the panel created no menu (labwc exit $rc):"; tail -n 20 "$run/log" "$run/panel.log"; exit 1
