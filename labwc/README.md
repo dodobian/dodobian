@@ -12,6 +12,7 @@ Our patches on top of Labwc releases, one file per patch, each with a DEP-3 head
 | `0004-per-output-and-dynamic-workspaces.patch` | `<desktops perOutput="yes">`: every output has workspaces of its own; `<desktops dynamic="yes">`: the user adds and removes workspaces, as on macOS |
 | `0005-workspace-slide-and-dots.patch` | `<desktops slideTime="500">`: workspaces slide in and out, as on macOS; `<desktops popupStyle="dots">`: the workspace OSD is a pill of dots |
 | `0006-desktop-overview.patch` | `ToggleDesktopOverview`: thumbnails of the output's workspaces to click, add and remove, as Mission Control on macOS |
+| `0007-windows-fit-the-output.patch` | a floating window taken to a smaller output (dragged, `MoveToOutput`, or its output switched off) is fitted to it, and gets the size it had on each output back |
 
 Upstream Labwc declined SceneFX (labwc/labwc pull request 3751), so the stack is carried here.
 
@@ -48,6 +49,15 @@ dims the output nearest to the cursor and shows a strip of thumbnails of its wor
 a click goes to one, "+" adds one and the "x" over a hovered thumbnail removes one (with `dynamic`).
 Left, Right and Return work too; Escape, a click beside the strip or any other keybind closes it.
 Thumbnails are snapshots taken when it opens, as for the slide.
+
+**Windows fit the output (0007).** Always on. An output switched off: a floating window larger than
+the usable area of the output it lands on is shrunk to fit (never below the client's minimum), and
+gets its place and size back when the output returns. Dropped on another output (the one under the
+pointer) or sent there by `MoveToOutput`: it takes the size it had there before, else it is fitted
+when larger; each window remembers its size on the last four outputs, so a window made smaller by
+hand on a small monitor is that size there again and its large size comes back on the large one.
+The size changes on the drop, not during the drag; snapped windows are left alone. Sizes are kept
+by output name, so a monitor on another connector starts afresh.
 
 **GLES2 is required.** The SceneFX renderer is GLES2 only: a patched Labwc does not start with the
 pixman renderer. Software GLES2 (Mesa llvmpipe) works, which is how `packages/labwc/test.sh`

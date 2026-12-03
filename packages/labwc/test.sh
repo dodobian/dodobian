@@ -2,7 +2,7 @@
 # Copyright (C) 2026 The Dodobian authors
 # shellcheck shell=sh
 #
-# Test of our Labwc patches (labwc/patches/0001-0004). Run by packages/build.sh inside the
+# Test of our Labwc patches (labwc/patches/0001-0007). Run by packages/build.sh inside the
 # install-test container, after our labwc is installed.
 #   1. labwc links libscenefx-0.5, ahead of wlroots (they export the same wlr_scene_* symbols).
 #   2. With /dev/udmabuf: labwc starts headless on software GLES2 (Mesa llvmpipe) with two foot
@@ -15,7 +15,9 @@
 #        the rounded corners of each capture;
 #      - labwc exits cleanly;
 #      - workspaces.sh checks workspaces per output and dynamic workspaces (patch 0004), the
-#        slide (0005) and the desktop overview (0006).
+#        slide (0005) and the desktop overview (0006);
+#      - outputs.sh checks that a window taken to a smaller output fits it and gets its size
+#        back (0007).
 #      Without the device this part is skipped, and says so.
 #   Screenshots go to /test-out when packages/build.sh provides it (build/labwc/test/, also in the
 #   CI artifacts).
@@ -127,6 +129,7 @@ if headless; then
 	python3 -I "$here/check-shot.py" capture "$run/shots/ssd-win.ppm" 440 300 || ok=1
 	python3 -I "$here/check-shot.py" capture "$run/shots/csd-win.ppm" 452 312 || ok=1
 	sh "$here/workspaces.sh" || ok=1
+	sh "$here/outputs.sh" || ok=1
 	exit "$ok"
 fi
 
