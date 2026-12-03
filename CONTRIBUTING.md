@@ -34,7 +34,8 @@ script (it needs shellcheck). It also runs the tests that take seconds on a snap
 committed: the theme check when `brand/` or `packages/` change, the hook tests when `.githooks/` or
 `tools/` change; and the archive tests (`apt/test.sh`, docker, a few minutes) when the paths CI's
 `apt.yml` watches change (`apt/`, `packages/build.sh`, the keyring package, `apt.yml`); those
-tests run on the working tree, so the hook refuses them while any file is unstaged or untracked. The
+tests run on the working tree, so the hook refuses them while any file is unstaged or untracked, or
+ignored in the keyring package, which is built by copying its directory. The
 commit-msg hook checks the Conventional Commits form below. CI runs the same checks on the whole tree,
 so an unwired hook is caught there.
 

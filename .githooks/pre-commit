@@ -12,8 +12,8 @@
 #      a second) for brand/ and packages/, the hook tests (tools/test-hooks.sh, seconds) for
 #      .githooks/ and tools/, both on a snapshot of what is being committed (the index), never on the
 #      working tree; and the archive tests (apt/test.sh, docker, a few minutes) for the paths CI's
-#      apt.yml watches, which need git and so run on the working tree, refused unless the whole
-#      tree holds exactly what is staged.
+#      apt.yml watches, which need git and so run on the working tree, refused while any file is
+#      unstaged or untracked, or ignored in the keyring package (built by copying its directory).
 # Package tests need a build and run in CI on every push to dev (CONTRIBUTING.md). Each refusal
 # says what was not checked and why. `git commit --no-verify` skips all of it, the secret scan
 # included, and is not to be used.
@@ -101,7 +101,7 @@ if [ -n "$archive" ]; then
 		[ -n "$(git ls-files --others -- packages/dodobian-archive-keyring/)" ]; then
 		refuse "unstaged or untracked files (or ignored ones in packages/dodobian-archive-keyring/): the archive tests run on the working tree, so stage, stash or remove them"
 	elif [ ! -f apt/test.sh ]; then
-		echo "pre-commit: apt/test.sh is not in this commit: the archive tests did NOT run here (CI's apt.yml runs them)" >&2
+		echo "pre-commit: apt/test.sh is not in this commit: the archive tests did NOT run" >&2
 	elif ! clean_env apt/test.sh >"$logs/apt" 2>&1; then
 		grep -e '^FAIL' -e 'failed$' "$logs/apt" >&2 || tail -n 15 "$logs/apt" >&2
 		refuse "the archive tests failed or could not run (above): apt/test.sh"

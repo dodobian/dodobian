@@ -143,7 +143,8 @@ fetch() {
 	git -C "$root" merge-base --is-ancestor "$now" "$4" 2>/dev/null ||
 		die "run $run built $4, and $to ($now) is not in its history: a release moves $to forward only"
 	# New packages void the last check, and the commit of the last fetch: build, sign and check run
-	# again before an upload. A refused fetch leaves both as they were.
+	# again before an upload. A fetch refused before this point (a wrong or red run) leaves both as
+	# they were; one whose download fails leaves neither.
 	rm -f "$released" "$state/checked"
 	rm -rf "$ci" "$incoming" && mkdir -p "$incoming"
 	gh run download "$run" -R "$repo" -D "$ci" ||
@@ -159,7 +160,7 @@ fetch() {
 build() {
 	ls "$incoming"/*.deb >/dev/null 2>&1 || die "nothing in build/apt/incoming: run fetch first"
 	[ -s "$released" ] || die "no $released: run fetch first"
-	# A refused fetch leaves the last one standing: say which commit this tree is of.
+	# A fetch refused before downloading leaves the last one standing: say which commit this is of.
 	echo "building the packages fetched for $(cat "$released")"
 	# First of all: a build that stops halfway must not leave an old signature or check standing.
 	rm -f "$public/dists/$suite/InRelease" "$public/dists/$suite/Release.gpg" "$state/checked"

@@ -59,12 +59,15 @@ fixtures() {
 	older=$(git -C "$root" rev-parse HEAD~1 2>/dev/null) || { say "HEAD has no parent here (shallow clone?)"; exit 2; }
 	oldest=$(git -C "$root" rev-parse HEAD~2 2>/dev/null) || { say "HEAD~1 has no parent here (shallow clone?)"; exit 2; }
 	git clone -q --bare "$root" "$work/remote.git" || { say "cannot make the throwaway remote"; exit 2; }
-	# release.sh (or the copy under test) runs from inside its own clone, whose origin is that
-	# remote, so even a copy that ignores DODOBIAN_ROOT finds no repository but the clone; and rel()
-	# lets git use local paths only, so nothing it runs can reach GitHub.
+	# release.sh (or the copy under test) is run by rel() from inside its own clone, whose origin is
+	# that remote, with a throwaway HOME and XDG_DATA_HOME and git allowed local paths only: a copy
+	# that ignores DODOBIAN_ROOT or the state and config variables, or runs git without -C, still
+	# finds only the clone, never this repository, the real archive state, the server's
+	# release.conf or GitHub.
 	git clone -q "$root" "$work/clone" || { say "cannot clone this repository"; exit 2; }
 	git -C "$work/clone" remote set-url origin "$work/remote.git"
 	cp "$RELEASE" "$work/clone/apt/release.sh" || { say "cannot put $RELEASE into the clone"; exit 2; }
+	mkdir -p "$work/home" "$work/xdg-data"
 	# A commit that exists but is on no branch the release reads.
 	aside=$(GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.org GIT_COMMITTER_NAME=test \
 		GIT_COMMITTER_EMAIL=test@example.org git -C "$work/clone" commit-tree -m aside "$older^{tree}") ||
@@ -156,7 +159,13 @@ reset_remote() {
 }
 remote_main() { git -C "$work/remote.git" rev-parse refs/heads/main; }
 # A release.sh run in its own state, with a given target: rel <state> <target conf> <args...>
-rel() { local st=$1 cf=$2; shift 2; env DODOBIAN_ROOT="$work/clone" DODOBIAN_INCOMING="$work/incoming" DODOBIAN_APTLY_ROOT="$work/st-$st" XDG_CONFIG_HOME="$work/cfg-$cf" GIT_ALLOW_PROTOCOL=file sh "$work/clone/apt/release.sh" "$@"; }
+rel() {
+	local st=$1 cf=$2; shift 2
+	(cd "$work/clone" || exit 2
+	 env -u SSH_AUTH_SOCK HOME="$work/home" XDG_DATA_HOME="$work/xdg-data" XDG_CONFIG_HOME="$work/cfg-$cf" \
+		DODOBIAN_ROOT="$work/clone" DODOBIAN_INCOMING="$work/incoming" DODOBIAN_APTLY_ROOT="$work/st-$st" \
+		GIT_ALLOW_PROTOCOL=file sh apt/release.sh "$@")
+}
 run_as() { # <artifact set> <run> <repo event branch sha conclusion name [workflow path]>
 	local info=$3
 	[ "$(printf '%s' "$info" | wc -w)" -ge 7 ] || info="$info .github/workflows/packages.yml"
@@ -287,8 +296,9 @@ case_pin() { # <keyring deb> : a release whose keyring is that package must pass
 	expect "fetch" pass "CI run 1" "" rel f held fetch || return 1
 	cp "$work/kr/$1" "$work/incoming/dodobian-archive-keyring_0.1.0_all.deb"
 	fresh_target "p$1"
-	rel "p$1" "p$1" build >/dev/null 2>&1 && rel "p$1" "p$1" sign >/dev/null 2>&1 &&
-		expect "check passes with $1" pass "pin holds -o APT::Default-Release" "" rel "p$1" "p$1" check
+	expect "build with $1" pass "next: apt/release.sh sign" "" rel "p$1" "p$1" build || return 1
+	expect "sign with $1" pass "signed with" "" rel "p$1" "p$1" sign || return 1
+	expect "check passes with $1" pass "pin holds -o APT::Default-Release" "" rel "p$1" "p$1" check
 }
 
 case_keygen() {
