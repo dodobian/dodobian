@@ -1,0 +1,75 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 The Dodobian authors
+#
+# Builds and tests, before a push, every package the pushed commits change. The commit hooks are
+# quick (text, secrets, shellcheck); a package's own test runs only in packages/build.sh, and in CI
+# after the push. Enabled per clone with the other hooks: git config core.hooksPath .githooks
+#   - which packages: tools/changed-packages.sh over the files the pushed commits change: against
+#     the remote's commit when the branch is there, else every commit no remote has yet;
+#   - packages/build.sh builds each one from the working tree, so the tree must be the pushed
+#     commit: HEAD is what is pushed, and nothing uncommitted touches those packages;
+#   - each package's log goes to build/prepush/<package>.log; a failed one refuses the push.
+# Deleting a branch and pushing tags build nothing. Needs docker; a push that changes no package
+# needs nothing. `git push --no-verify` skips it, and is not to be used.
+set -eu
+export LC_ALL=C
+cd "$(git rev-parse --show-toplevel)"
+# Named through variables so tools/test-hooks.sh can stand them in.
+docker=${DODOBIAN_DOCKER:-docker}
+build=${DODOBIAN_BUILD:-packages/build.sh}
+zero=0000000000000000000000000000000000000000
+refuse() { echo "pre-push: $*" >&2; echo "pre-push: push refused" >&2; exit 1; }
+
+head=$(git rev-parse HEAD) || refuse "cannot read HEAD: nothing was checked"
+files=$(mktemp "${TMPDIR:-/tmp}/pre-push.XXXXXX")
+trap 'rm -f "$files"' EXIT
+trap 'exit 130' INT TERM HUP
+
+pushed=
+while read -r lref lsha rref rsha; do
+	case $lsha in "$zero" | *[!0-9a-f]*) continue ;; esac # a deleted branch
+	case $rref in refs/heads/*) ;; *) continue ;; esac    # tags and other refs
+	[ "$lsha" = "$head" ] || refuse "$lref ($lsha) is not HEAD ($head): packages are built from the
+working tree, so check out what you push"
+	pushed=1
+	if [ "$rsha" != "$zero" ] && git cat-file -e "$rsha^{commit}" 2>/dev/null; then
+		git diff --name-only "$rsha" "$lsha" >>"$files" || refuse "cannot list the changes to $rref"
+	else
+		git log --name-only --format= "$lsha" --not --remotes >>"$files" || refuse "cannot list the commits of $lref"
+	fi
+done
+[ -n "$pushed" ] || exit 0
+
+pkgs=$(sort -u "$files" | grep -v '^$' | tools/changed-packages.sh "$head") ||
+	refuse "could not tell which packages the push changes: nothing was built"
+[ -n "$pkgs" ] || exit 0
+
+if ! command -v "$docker" >/dev/null || ! "$docker" info >/dev/null 2>&1; then
+	refuse "docker is missing or not running: the packages this push changes were NOT built or
+tested ($(echo "$pkgs" | tr '\n' ' '))"
+fi
+
+# The working tree must be the pushed commit where these packages come from.
+paths="packages/build.sh brand labwc/patches"
+for p in $pkgs; do paths="$paths packages/$p"; done
+# shellcheck disable=SC2086 # a list of paths without spaces, built above
+dirty=$(git status --porcelain --untracked-files=normal -- $paths) ||
+	refuse "cannot read the state of the working tree"
+[ -z "$dirty" ] || refuse "uncommitted changes in what the push builds:
+$dirty"
+
+mkdir -p build/prepush
+failed=
+for p in $pkgs; do
+	log=build/prepush/$p.log
+	printf 'pre-push: %s ... ' "$p" >&2
+	if sh "$build" "$p" >"$log" 2>&1; then
+		echo "ok" >&2
+	else
+		echo "FAILED (log: $log)" >&2
+		tail -n 15 "$log" | sed 's/^/  /' >&2
+		failed="$failed $p"
+	fi
+done
+[ -z "$failed" ] || refuse "packages failed to build or test:$failed"

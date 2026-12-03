@@ -3,7 +3,9 @@
 # Copyright (C) 2026 The Dodobian authors
 #
 # Tests the git hooks (.githooks/) by committing in a throwaway repository that holds exactly the
-# hooks and tools of this working tree. Each case is a commit that must go through or be refused.
+# hooks and tools of this working tree. Each case is a commit that must go through or be refused,
+# or a push to a throwaway remote, with a stand-in package builder, that must build the packages it
+# names and go through, or be refused.
 #
 # Usage: tools/test-hooks.sh       exit 0 when every case behaves, 1 otherwise
 # Needs git, shellcheck, gitleaks.
@@ -88,6 +90,73 @@ for m in "feat: add a file" "fix(apt)!: refuse an empty target" "docs(site.ru): 
 	put docs/h.md "fine $m"
 	commit "goes through: $(printf '%s' "$m" | head -n 1)" pass "$m"
 done
+
+echo "== pre-push"
+# A bare remote, a stand-in builder that writes down each package it is asked for and fails on
+# $NEEDLE, and three packages: alpha (with a brand.list and a palette target), labwc, needle.
+git init -q --bare "$work/remote.git"
+git remote add origin "$work/remote.git"
+export BUILT="$work/built" NEEDLE='' DODOBIAN_DOCKER=true
+git branch -M main
+# shellcheck disable=SC2016 # the stand-in is text; $1 must stay literal
+put packages/build.sh '#!/bin/sh
+# Test stand-in for the package builder: writes the package down, fails on $NEEDLE.
+echo "$1" >>"$BUILT"
+[ "$1" != "$NEEDLE" ]'
+chmod +x packages/build.sh
+put packages/alpha/debian/control "Source: alpha"
+put packages/alpha/brand.list "svg/a.svg"
+put packages/labwc/series "labwc"
+put packages/needle/debian/control "Source: needle"
+put brand/palette.json '{"targets": [{"template": "packages/alpha/x.in"}]}'
+put brand/svg/a.svg "<svg/>"
+commit "pre-push: packages set up" pass "chore: add packages"
+
+# <label> <want: pass|fail> <packages built, space-separated> <git push arguments...>
+push() {
+	label=$1 want=$2 wanted=$3
+	shift 3
+	: >"$BUILT"
+	out=$(git push -q "$@" 2>&1) && rc=0 || rc=$?
+	got=$(sort "$BUILT" | tr '\n' ' ' | sed 's/ $//')
+	if { [ "$want" = pass ] && [ "$rc" = 0 ]; } || { [ "$want" = fail ] && [ "$rc" != 0 ]; }; then
+		if [ "$got" = "$wanted" ]; then ok "$label"; else bad "$label: built '$got', not '$wanted'"; fi
+	else bad "$label (exit $rc): $(printf '%s' "$out" | tail -n 2 | tr '\n' ' ')"; fi
+}
+change() { put "$1" "$(date +%s%N)"; commit "change $1" pass "chore: change $1" >/dev/null; }
+
+push "new branch: every package its commits reach" pass "alpha labwc needle" -u origin main
+change docs/a.md
+push "docs only: nothing built" pass "" origin main
+change packages/alpha/x
+push "a package's file: that package" pass "alpha" origin main
+change labwc/patches/0001.patch
+push "a labwc patch: labwc" pass "labwc" origin main
+put brand/palette.json "{\"targets\": [{\"template\": \"packages/alpha/x.in\"}], \"n\": $(date +%s%N)}"
+commit "change the palette" pass "chore: change the palette" >/dev/null
+push "the palette: the packages it fills" pass "alpha" origin main
+change brand/svg/a.svg
+push "a brand file: the packages listing it" pass "alpha" origin main
+change packages/alpha/y
+NEEDLE=alpha push "a package that fails: refused" fail "alpha" origin main
+push "the same push once it builds" pass "alpha" origin main
+change packages/alpha/z
+printf 'edit\n' >>packages/alpha/z
+push "uncommitted changes in a built package: refused" fail "" origin main
+git checkout -q -- packages/alpha/z
+change packages/alpha/w
+push "a commit that is not HEAD: refused" fail "" origin HEAD~1:refs/heads/main
+push "HEAD itself" pass "alpha" origin main
+change packages/alpha/v
+DODOBIAN_DOCKER="$work/no-docker" push "no docker, a package changed: refused" fail "" origin main
+push "the same with docker" pass "alpha" origin main
+change docs/b.md
+DODOBIAN_DOCKER="$work/no-docker" push "no docker, docs only: goes through" pass "" origin main
+git branch topic
+push "a new branch with nothing new: nothing built" pass "" origin topic
+push "deleting a branch: nothing built" pass "" origin --delete topic
+git tag v1
+push "a tag: nothing built" pass "" origin v1
 
 echo "== $failures failed"
 [ "$failures" = 0 ]
