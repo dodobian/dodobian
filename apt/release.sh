@@ -35,13 +35,14 @@
 # ~/.config/dodobian/release.conf (see below).
 set -eu
 
-# DODOBIAN_ROOT lets apt/test.sh run a sabotaged copy of this script against this repository.
+# DODOBIAN_ROOT lets apt/test.sh run this script, or a sabotaged copy, in a throwaway clone whose
+# origin is a throwaway remote.
 root=${DODOBIAN_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 repo=dodobian/dodobian
 from=dev
 to=main
-# DODOBIAN_GIT_REMOTE lets apt/test.sh use a throwaway remote instead of GitHub.
-remote=${DODOBIAN_GIT_REMOTE:-origin}
+# The git remote dev and main are read from and main is pushed to: the clone's origin.
+remote=origin
 suite=forky-testing
 site=https://apt.dodobian.org
 key=${DODOBIAN_ARCHIVE_KEY:-$root/packages/dodobian-archive-keyring/keyrings/dodobian-archive-keyring.asc}
@@ -111,8 +112,6 @@ take() { # <dir> <arch of the build>
 }
 
 fetch() {
-	# New packages void the old check: build, sign and check must run again before an upload.
-	rm -f "$released" "$state/checked"
 	case ${1:-0} in *[!0-9]*) die "a run id is a number, not $1" ;; esac
 	sha=$(tip "$from") || exit 1
 	run=${1:-$(gh run list -R "$repo" --workflow packages.yml --branch "$from" --commit "$sha" --status success \
@@ -141,6 +140,9 @@ fetch() {
 	now=$(tip "$to") || exit 1
 	git -C "$root" merge-base --is-ancestor "$now" "$4" 2>/dev/null ||
 		die "run $run built $4, and $to ($now) is not in its history: a release moves $to forward only"
+	# New packages void the last check, and the commit of the last fetch: build, sign and check run
+	# again before an upload. A refused fetch leaves both as they were.
+	rm -f "$released" "$state/checked"
 	rm -rf "$ci" "$incoming" && mkdir -p "$incoming"
 	gh run download "$run" -R "$repo" -D "$ci" ||
 		die "no artifacts for run $run: they expire after 14 days; rerun it (gh run rerun $run -R $repo)"

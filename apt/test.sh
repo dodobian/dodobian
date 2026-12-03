@@ -59,13 +59,14 @@ fixtures() {
 	older=$(git -C "$root" rev-parse HEAD~1 2>/dev/null) || { say "HEAD has no parent here (shallow clone?)"; exit 2; }
 	oldest=$(git -C "$root" rev-parse HEAD~2 2>/dev/null) || { say "HEAD~1 has no parent here (shallow clone?)"; exit 2; }
 	git clone -q --bare "$root" "$work/remote.git" || { say "cannot make the throwaway remote"; exit 2; }
-	# release.sh runs in its own clone whose origin is that remote: even a copy that forgot
-	# DODOBIAN_GIT_REMOTE can neither reach GitHub nor write into this repository.
+	# release.sh runs in its own clone whose origin is that remote: release.sh, even a broken copy
+	# of it, can neither reach GitHub nor write into this repository.
 	git clone -q "$root" "$work/clone" || { say "cannot clone this repository"; exit 2; }
 	git -C "$work/clone" remote set-url origin "$work/remote.git"
-	unset DODOBIAN_GIT_REMOTE
 	# A commit that exists but is on no branch the release reads.
-	aside=$(git -C "$work/clone" commit-tree -m aside "$older^{tree}") || { say "cannot make a commit aside"; exit 2; }
+	aside=$(GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.org GIT_COMMITTER_NAME=test \
+		GIT_COMMITTER_EMAIL=test@example.org git -C "$work/clone" commit-tree -m aside "$older^{tree}") ||
+		{ say "cannot make a commit aside"; exit 2; }
 	reset_remote
 	real_rsync=$(command -v rsync)
 
@@ -174,7 +175,7 @@ case_fetch() {
 		  [ "$(cat "$work/commit")" = "$dev" ] && ok "the released commit is recorded" || bad "recorded commit: $(cat "$work/commit" 2>/dev/null)"; }
 	run_as good 2 "someone/fork push dev $dev success packages"
 	expect "fork run refused" fail "not $repo" "" rel f held fetch 2
-	[ ! -e "$work/commit" ] && ok "a refused fetch leaves no commit to release" || bad "a refused fetch left $(cat "$work/commit")"
+	[ "$(cat "$work/commit" 2>/dev/null)" = "$dev" ] && ok "a refused fetch leaves the last fetch as it was" || bad "a refused fetch changed the commit to $(cat "$work/commit" 2>/dev/null)"
 	run_as good 3 "$repo pull_request dev $dev success packages"
 	expect "pull request run refused" fail "pull_request run" "" rel f held fetch 3
 	run_as good 4 "$repo push main $dev success packages"
@@ -236,9 +237,7 @@ case_release() {
 	[ -z "$(ls -A "$work/t-a")" ] && ok "target still empty after those refusals" || bad "files sent although refused"
 	RSYNC_FAIL_ON="--exclude=/$suite/InRelease" expect "an upload cut off half-way says main was not moved" fail "half-way; main was not moved" "yes" rel a a upload
 	[ "$(remote_main)" = "$older" ] && ok "main not moved by the cut-off upload" || bad "main moved to $(remote_main) by a cut-off upload"
-	printf '#!/bin/sh\nexit 1\n' >"$work/remote.git/hooks/pre-receive"; chmod +x "$work/remote.git/hooks/pre-receive"
-	expect "an upload whose push of main is refused says how to finish" fail "was not moved; move it with" "yes" rel a a upload
-	rm -f "$work/remote.git/hooks/pre-receive"
+
 	: >"$work/rsync.log"
 	expect "first upload moves main" pass "main on origin moved to $dev" "yes" rel a a upload || return 1
 	[ "$(remote_main)" = "$dev" ] && ok "main names the released commit" || bad "main is $(remote_main), not $dev"
@@ -254,6 +253,14 @@ case_release() {
 		bad "target differs from the checked tree" || ok "target equals the checked tree"
 	expect "second upload of the same tree passes the guard" pass "still in the tree" "yes" rel a a upload
 	expect "second upload: main already there" pass "main on origin already names $dev" "yes" rel a a upload
+	reset_remote
+	fresh_target pr
+	rm -rf "$work/st-pr" && cp -a "$work/st-a" "$work/st-pr"
+	printf '#!/bin/sh\nexit 1\n' >"$work/remote.git/hooks/pre-receive"; chmod +x "$work/remote.git/hooks/pre-receive"
+	expect "an upload whose push of main is refused says how to finish" fail "was not moved; move it with" "yes" rel pr pr upload
+	rm -f "$work/remote.git/hooks/pre-receive"
+	[ "$(remote_main)" = "$older" ] && ok "main not moved by the refused push" || bad "main moved to $(remote_main)"
+	reset_remote "$dev"
 	printf '\nPackage: ghost\nVersion: 1\nArchitecture: arm64\n' >>"$work/t-a/dists/$suite/main/binary-arm64/Packages"
 	expect "target publishing what the tree lacks: refused" fail "lacks what" "yes" rel a a upload
 	grep -q ghost "$work/t-a/dists/$suite/main/binary-arm64/Packages" && ok "target untouched after refusal" || bad "target changed after refusal"

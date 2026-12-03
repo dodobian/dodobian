@@ -62,8 +62,8 @@ clean_env() {
 theme=; hooks=; archive=
 if changes brand/ packages/; then theme=1; fi
 if changes .githooks/ tools/; then hooks=1; fi
-apt_paths="apt/ packages/build.sh packages/dodobian-archive-keyring/" # as .github/workflows/apt.yml
-# shellcheck disable=SC2086 # three paths without spaces
+apt_paths="apt/ packages/build.sh packages/dodobian-archive-keyring/ .github/workflows/apt.yml" # as apt.yml
+# shellcheck disable=SC2086 # paths without spaces
 if changes $apt_paths; then archive=1; fi
 if [ -n "$theme$hooks$archive" ]; then
 	# Logs outside the snapshot: nothing written from the index decides where they go.
@@ -93,9 +93,10 @@ if [ -n "$hooks" ]; then
 	fi
 fi
 if [ -n "$archive" ]; then
-	# shellcheck disable=SC2086 # three paths without spaces
-	if ! git diff --quiet -- $apt_paths || [ -n "$(git ls-files --others --exclude-standard -- $apt_paths)" ]; then
-		refuse "unstaged or untracked files in $apt_paths: the archive tests run on the working tree, so stage them or stash them"
+	# Untracked files count, ignored ones too: the tests build the keyring package from this tree.
+	# shellcheck disable=SC2086 # paths without spaces
+	if ! git diff --quiet -- $apt_paths || [ -n "$(git ls-files --others -- $apt_paths)" ]; then
+		refuse "unstaged, untracked or ignored files in $apt_paths: the archive tests run on the working tree, so stage, stash or remove them"
 	elif ! clean_env apt/test.sh >"$logs/apt" 2>&1; then
 		grep -e '^FAIL' -e 'failed$' "$logs/apt" >&2 || tail -n 15 "$logs/apt" >&2
 		refuse "the archive tests failed or could not run (above): apt/test.sh"

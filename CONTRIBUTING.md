@@ -32,7 +32,9 @@ The pre-commit hook checks what is staged: no Cyrillic outside `site/ru/`, no se
 [gitleaks](https://github.com/gitleaks/gitleaks) and refuses without it), and shellcheck over every
 script (it needs shellcheck). It also runs the tests that take seconds on a snapshot of what is being
 committed: the theme check when `brand/` or `packages/` change, the hook tests when `.githooks/` or
-`tools/` change; and the archive tests (`apt/test.sh`, docker, a few minutes) when `apt/` changes. The
+`tools/` change; and the archive tests (`apt/test.sh`, docker, a few minutes) when the paths CI's
+`apt.yml` watches change (`apt/`, `packages/build.sh`, the keyring package, `apt.yml`), refusing
+unstaged, untracked or ignored files there, since those tests run on the working tree. The
 commit-msg hook checks the Conventional Commits form below. CI runs the same checks on the whole tree,
 so an unwired hook is caught there.
 

@@ -130,14 +130,23 @@ put apt/other.txt "x"
 printf 'x\n' >apt/untracked.txt
 commit "apt/ staged with an untracked file in apt/: refused" fail "chore: apt and a stray file"
 rm -f apt/untracked.txt
+put .gitignore "*.ign"
+git commit -q --no-verify -m "chore: ignore .ign files"
+put apt/other.txt "y"
+printf 'x\n' >apt/stray.ign
+commit "apt/ staged with an ignored file in apt/: refused" fail "chore: apt and an ignored file"
+rm -f apt/stray.ign
 put apt/fail "x"
 git commit -q --no-verify -m "chore: the archive tests fail from here on"
 git mv apt/note.txt docs/apt-note.txt
 commit "a file moved out of apt/: the archive tests run (and fail)" fail "chore: move a note out of apt"
 put packages/dodobian-archive-keyring/x "x"
 commit "the keyring package changed: the archive tests run (and fail)" fail "chore: touch the keyring package"
+put .github/workflows/apt.yml "x"
+commit "apt.yml changed: the archive tests run (and fail)" fail "ci: touch apt.yml"
+# tools/fail is already committed (above), so the only staged path is the non-ASCII name.
+git cat-file -e HEAD:tools/fail 2>/dev/null || bad "setup: tools/fail is not in HEAD"
 put "tools/caf$(printf '\303\251').txt" "x"
-put tools/fail "x"
 DODOBIAN_HOOK_TEST='' commit "a non-ASCII name in tools/: the hook tests run (and fail)" fail "chore: a note with an accent"
 git rm -q apt/fail
 git commit -q --no-verify -m "chore: the archive tests pass again"
