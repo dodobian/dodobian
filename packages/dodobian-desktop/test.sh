@@ -113,21 +113,22 @@ echo "firefox"
 # (the attribute Firefox sets when it applies it: a new ESR that drops compact fails here), and a
 # profile whose user chose the normal density keeps it. Asked over Marionette (firefox-density.py).
 apt-get install -y -qq --no-install-recommends firefox-esr python3 >/dev/null
-density() { # PORT [USER.JS LINE]
+density() { # [USER.JS LINE]
 	p=$(mktemp -d "$tmp/profile.XXXXXX")
-	[ -z "${2:-}" ] || echo "$2" > "$p/user.js"
-	firefox-esr --headless --marionette --remote-allow-system-access -profile "$p" about:blank \
-		> "$p.log" 2>&1 &
-	rc=0; timeout 120 python3 -I /pkg/firefox-density.py "$1" > "$tmp/density" 2>&1 || rc=$?
-	wait
+	[ -z "${1:-}" ] || echo "$1" > "$p/user.js"
+	timeout 150 firefox-esr --headless --marionette --remote-allow-system-access -profile "$p" \
+		about:blank > "$p.log" 2>&1 &
+	ff=$!
+	rc=0; timeout 120 python3 -I /pkg/firefox-density.py > "$tmp/density" 2>&1 || rc=$?
+	wait "$ff" || true
 	[ "$rc" = 0 ] || { cat "$tmp/density" "$p.log" >&2; fail "could not ask Firefox for its density"; }
 	cat "$tmp/density"
 }
 echo "  $(firefox-esr --version)"
-got=$(density 2828)
+got=$(density)
 [ "$got" = "uidensity=compact browser.uidensity=1 browser.compactmode.show=true" ] ||
 	fail "a new Firefox profile is not compact: $got"
-got=$(density 2828 'user_pref("browser.uidensity", 0);')
+got=$(density 'user_pref("browser.uidensity", 0);')
 [ "$got" = "uidensity=None browser.uidensity=0 browser.compactmode.show=true" ] ||
 	fail "the user's own density does not win: $got"
 

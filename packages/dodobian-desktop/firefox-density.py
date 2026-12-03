@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 The Dodobian authors
 #
-# firefox-density.py PORT : ask a Firefox started with --marionette on PORT (localhost) for the
+# firefox-density.py : ask a Firefox started with --marionette (it listens on localhost:2828) for the
 # density its browser window shows and the two preferences behind it, and print them as
 # "uidensity=<attribute> browser.uidensity=<n> browser.compactmode.show=<bool>". The attribute is
 # what Firefox applied, so it says whether this release still honours compact density.
@@ -11,7 +11,7 @@ import socket
 import sys
 import time
 
-port = int(sys.argv[1])
+port = 2828
 sock = None
 for _ in range(120):
     try:
@@ -24,14 +24,21 @@ if sock is None:
 buf = b""
 
 
+def receive():
+    data = sock.recv(65536)
+    if not data:
+        raise SystemExit("Marionette closed the connection")
+    return data
+
+
 def read():
     global buf
     while b":" not in buf:
-        buf += sock.recv(65536)
+        buf += receive()
     head, rest = buf.split(b":", 1)
     size = int(head)
     while len(rest) < size:
-        rest += sock.recv(65536)
+        rest += receive()
     buf = rest[size:]
     return json.loads(rest[:size])
 
@@ -60,4 +67,8 @@ value = command("WebDriver:ExecuteScript", {"script": """
             Services.prefs.getBoolPref("browser.compactmode.show", false)];
 """, "args": []})["value"]
 print(f"uidensity={value[0]} browser.uidensity={value[1]} browser.compactmode.show={str(value[2]).lower()}")
-command("Marionette:Quit", {"flags": ["eForceQuit"]})
+# Firefox may close the connection as it quits, before or after its answer
+try:
+    command("Marionette:Quit", {"flags": ["eForceQuit"]})
+except (SystemExit, OSError):
+    pass
