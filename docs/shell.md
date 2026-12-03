@@ -101,9 +101,12 @@ something else, an exit code lost on the way.
 
 32. Every script passes `shellcheck` with no warnings; a disabled check carries its reason on the same
     line. Print shellcheck's version with the result: the codes change between versions.
-33. A new test is proven by making it fail once: break the thing it guards in a copy, see red, put it
-    back. Say in the commit message what was broken and what turned red. The broken copies are not
-    kept.
+33. A new test is proven check by check: every check is made to fail once by a needle of its own,
+    a break of the thing it guards in a copy (the code under test first; its input only when no
+    break of the code reaches the check, and say so). See red, put it back. Say in the commit message
+    or the review ledger what was broken and which check turned red. The broken copies are not kept.
+    Code that no needle can turn a check red through is a finding: remove it if it is not needed,
+    make the test see it, or check it by hand and write down that the test does not.
 34. Test behaviour by running the script, not by grepping its text.
 35. Tests that need a tool absent on the machine say so at the end of the run; in CI an absent tool
     fails the run instead.

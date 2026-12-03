@@ -91,5 +91,6 @@ private tools. The hooks refuse any staged line or commit message that contains 
   Chamarel is the visual style of the desktop (GTK and labwc themes, icons): made to be installed on
   any distribution on its own, it ships as `chamarel-*` packages that the `dodo-*` ones depend on.
 - **Generated files** are regenerated from their tools in `brand/tools/`, never edited by hand.
-- **Shell scripts** follow [docs/shell.md](docs/shell.md); a new test is proven by making it fail once.
+- **Shell scripts** follow [docs/shell.md](docs/shell.md); a new test is proven check by check: each
+  check is made to fail once by a needle of its own (rule 33).
 - **Configs ship as Debian packages**, so `apt upgrade` updates them. No `git clone` installers.
