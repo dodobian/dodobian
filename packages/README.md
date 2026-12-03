@@ -9,7 +9,8 @@ Sources of our Debian packages. Configs ship as `.deb`, so `apt upgrade` updates
 | `dodo-theme` | all | The Dodo look: depends on the Chamarel packages and the Bibata cursors; ships the wallpaper, the marks for the panel, the terminal colours and a Waybar style |
 | `libxfce4windowing` | any | Debian's package rebuilt with our patches: the session can name the primary monitor (`XFW_PRIMARY_MONITOR`) |
 | `xfce4-whiskermenu-plugin` | any | Debian's package rebuilt with our patch: with a menu on every monitor, each menu shows only the session buttons its settings name |
-| `xfdesktop4` | any | Debian's package rebuilt with an upstream fix from xfdesktop 4.21: the wallpaper settings name monitors by connector, as the desktop does, so they work under labwc. Dropped once Debian ships Xfce 4.22 |
+| `xfce4-panel` | any | Debian's package rebuilt with our patch: the Places menu and the panel's own menu are attached to the panel, so the theme gives them the panel's colours |
+| `xfdesktop4` | any | Debian's package rebuilt with an upstream fix from xfdesktop 4.21 (the wallpaper settings name monitors by connector, as the desktop does, so they work under labwc) and our patch (a new wallpaper reaches every monitor at once) |
 | `labwc` | any | Debian's package rebuilt with our Labwc patches from `labwc/patches/`: renders with SceneFX (needs GLES2), the base for rounded corners and shadows |
 | `dodobian-archive-keyring` | all | The key that signs the Dodobian archive, the APT source for `forky-testing` and a pin that keeps our packages ahead of Debian's (see `apt/`) |
 | `dodo-session` | all | The Dodo Desktop login session: labwc, Waybar and xfdesktop defaults in `/usr/share/dodo/xdg` (found through `XDG_CONFIG_DIRS`, so `~/.config` wins), per-machine monitors in `/etc/dodo/session.conf`, systemd user units |
