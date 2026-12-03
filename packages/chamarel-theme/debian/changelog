@@ -3,7 +3,7 @@ chamarel-theme (0.1.3) unstable; urgency=medium
   * The menus the Applications menu opens (a right click on an application)
     take the shell's colours too: dark in Chamarel and Chamarel-Night, as
     the menu they come from. The menus of Places and of a right click on an
-    empty part of a panel follow with xfce4-panel 4.20.8-1+dodobian1, which
+    empty part of a panel follow with xfce4-panel 4.20.8-1+dodobian2, which
     attaches them to the panel.
 
  -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Wed, 02 Dec 2026 23:50:00 +0400
