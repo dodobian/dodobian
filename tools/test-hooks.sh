@@ -130,12 +130,25 @@ put apt/other.txt "x"
 printf 'x\n' >apt/untracked.txt
 commit "apt/ staged with an untracked file in apt/: refused" fail "chore: apt and a stray file"
 rm -f apt/untracked.txt
+# The archive tests read beyond apt/, so the whole working tree must be what is staged.
+git cat-file -e HEAD:docs/a.md 2>/dev/null || bad "setup: docs/a.md is not in HEAD"
+put apt/other.txt "x"
+printf 'unstaged\n' >>docs/a.md
+commit "apt/ staged with unstaged changes outside apt/: refused" fail "chore: apt and a half-made doc"
+put apt/outside.txt "x"
+printf 'x\n' >docs/untracked.txt
+commit "apt/ staged with an untracked file outside apt/: refused" fail "chore: apt and a stray doc"
+rm -f docs/untracked.txt
 put .gitignore "*.ign"
 git commit -q --no-verify -m "chore: ignore .ign files"
 put apt/other.txt "y"
 printf 'x\n' >apt/stray.ign
-commit "apt/ staged with an ignored file in apt/: refused" fail "chore: apt and an ignored file"
+commit "apt/ staged with an ignored file in apt/ (an editor's swap file): goes through" pass "chore: apt and an ignored file"
 rm -f apt/stray.ign
+put apt/other.txt "z"
+mkdir -p packages/dodobian-archive-keyring && printf 'x\n' >packages/dodobian-archive-keyring/stray.ign
+commit "apt/ staged with an ignored file in the keyring package: refused" fail "chore: apt and an ignored key file"
+rm -f packages/dodobian-archive-keyring/stray.ign
 put apt/fail "x"
 git commit -q --no-verify -m "chore: the archive tests fail from here on"
 git mv apt/note.txt docs/apt-note.txt
@@ -150,6 +163,12 @@ put "tools/caf$(printf '\303\251').txt" "x"
 DODOBIAN_HOOK_TEST='' commit "a non-ASCII name in tools/: the hook tests run (and fail)" fail "chore: a note with an accent"
 git rm -q apt/fail
 git commit -q --no-verify -m "chore: the archive tests pass again"
+git rm -q apt/test.sh
+out=$(git commit -q -m "chore: drop the archive tests" 2>&1) && rc=0 || rc=$?
+if [ "$rc" = 0 ] && printf '%s' "$out" | grep -q 'archive tests did NOT run'; then
+	ok "apt/test.sh removed: goes through, saying the archive tests did not run"
+	git reset -q --hard HEAD~1
+else bad "apt/test.sh removed (exit $rc): $(printf '%s' "$out" | tail -n 2 | tr '\n' ' ')"; git reset -q --hard HEAD; fi
 
 echo "== commit-msg"
 for m in "Add a file" "feat: Add a file" "feat: add a file." "feature: add a file" "feat(Scope): add a file" \

@@ -59,10 +59,12 @@ fixtures() {
 	older=$(git -C "$root" rev-parse HEAD~1 2>/dev/null) || { say "HEAD has no parent here (shallow clone?)"; exit 2; }
 	oldest=$(git -C "$root" rev-parse HEAD~2 2>/dev/null) || { say "HEAD~1 has no parent here (shallow clone?)"; exit 2; }
 	git clone -q --bare "$root" "$work/remote.git" || { say "cannot make the throwaway remote"; exit 2; }
-	# release.sh runs in its own clone whose origin is that remote: release.sh, even a broken copy
-	# of it, can neither reach GitHub nor write into this repository.
+	# release.sh (or the copy under test) runs from inside its own clone, whose origin is that
+	# remote, so even a copy that ignores DODOBIAN_ROOT finds no repository but the clone; and rel()
+	# lets git use local paths only, so nothing it runs can reach GitHub.
 	git clone -q "$root" "$work/clone" || { say "cannot clone this repository"; exit 2; }
 	git -C "$work/clone" remote set-url origin "$work/remote.git"
+	cp "$RELEASE" "$work/clone/apt/release.sh" || { say "cannot put $RELEASE into the clone"; exit 2; }
 	# A commit that exists but is on no branch the release reads.
 	aside=$(GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.org GIT_COMMITTER_NAME=test \
 		GIT_COMMITTER_EMAIL=test@example.org git -C "$work/clone" commit-tree -m aside "$older^{tree}") ||
@@ -154,7 +156,7 @@ reset_remote() {
 }
 remote_main() { git -C "$work/remote.git" rev-parse refs/heads/main; }
 # A release.sh run in its own state, with a given target: rel <state> <target conf> <args...>
-rel() { local st=$1 cf=$2; shift 2; env DODOBIAN_ROOT="$work/clone" DODOBIAN_INCOMING="$work/incoming" DODOBIAN_APTLY_ROOT="$work/st-$st" XDG_CONFIG_HOME="$work/cfg-$cf" sh "$RELEASE" "$@"; }
+rel() { local st=$1 cf=$2; shift 2; env DODOBIAN_ROOT="$work/clone" DODOBIAN_INCOMING="$work/incoming" DODOBIAN_APTLY_ROOT="$work/st-$st" XDG_CONFIG_HOME="$work/cfg-$cf" GIT_ALLOW_PROTOCOL=file sh "$work/clone/apt/release.sh" "$@"; }
 run_as() { # <artifact set> <run> <repo event branch sha conclusion name [workflow path]>
 	local info=$3
 	[ "$(printf '%s' "$info" | wc -w)" -ge 7 ] || info="$info .github/workflows/packages.yml"
@@ -204,11 +206,11 @@ case_fetch() {
 case_build_guards() {
 	step "build: an empty state publishes only where the target holds nothing"
 	run_as lying 1 "dodobian/dodobian push dev $dev success packages"
-	rel f held fetch >/dev/null 2>&1
+	expect "fetch a keyring that lies" pass "CI run 1" "" rel f held fetch || return 1
 	fresh_target lie
 	expect "keyring carrying another key refused" fail "another key" "" rel lie lie build
 	run_as good 1 "dodobian/dodobian push dev $dev success packages"
-	rel f held fetch >/dev/null 2>&1
+	expect "fetch" pass "CI run 1" "" rel f held fetch || return 1
 	expect "empty state, target holds a release: refused" fail "holds a release" "" rel e1 held build
 	expect "empty state, target unreachable: refused" fail "cannot ask" "" rel e2 down build
 }
@@ -216,11 +218,16 @@ case_build_guards() {
 case_release() {
 	step "build, sign, check, upload into an empty target"
 	run_as good 1 "dodobian/dodobian push dev $dev success packages"
-	rel f held fetch >/dev/null 2>&1
+	expect "fetch" pass "CI run 1" "" rel f held fetch || return 1
 	fresh_target a
 	expect "build on an empty state, empty target" pass "next: apt/release.sh sign" "" rel a a build || return 1
 	expect "sign" pass "signed with" "" rel a a sign || return 1
 	expect "check" pass "checked; next" "" rel a a check || return 1
+	# A refused fetch (a typo in the run id, a red run) keeps what was signed and checked.
+	run_as good 2 "someone/fork push dev $dev success packages"
+	expect "a refused fetch after check" fail "not dodobian/dodobian" "" rel a a fetch 2
+	[ -s "$work/st-a/checked" ] && ok "a refused fetch keeps the check" || bad "a refused fetch voided the check"
+	run_as good 1 "dodobian/dodobian push dev $dev success packages"
 	expect "upload refused when the target cannot be asked" fail "cannot ask" "yes" rel a down upload
 	expect "upload answered no sends nothing" fail "not uploaded" "no" rel a a upload
 	[ -z "$(ls -A "$work/t-a")" ] && ok "target still empty after no" || bad "files sent after no"
@@ -254,6 +261,11 @@ case_release() {
 	expect "second upload of the same tree passes the guard" pass "still in the tree" "yes" rel a a upload
 	expect "second upload: main already there" pass "main on origin already names $dev" "yes" rel a a upload
 	reset_remote
+	# The check names a hash, not a file: a copy of the state with another InRelease is not checked.
+	fresh_target x
+	rm -rf "$work/st-x" && cp -a "$work/st-a" "$work/st-x"
+	echo >>"$work/st-x/public/dists/$suite/InRelease"
+	expect "a tree whose InRelease is not the checked one: refused" fail "not checked" "yes" rel x x upload
 	fresh_target pr
 	rm -rf "$work/st-pr" && cp -a "$work/st-a" "$work/st-pr"
 	printf '#!/bin/sh\nexit 1\n' >"$work/remote.git/hooks/pre-receive"; chmod +x "$work/remote.git/hooks/pre-receive"
@@ -272,7 +284,7 @@ case_release() {
 case_pin() { # <keyring deb> : a release whose keyring is that package must pass check
 	step "check with keyring $1"
 	run_as good 1 "dodobian/dodobian push dev $dev success packages"
-	rel f held fetch >/dev/null 2>&1
+	expect "fetch" pass "CI run 1" "" rel f held fetch || return 1
 	cp "$work/kr/$1" "$work/incoming/dodobian-archive-keyring_0.1.0_all.deb"
 	fresh_target "p$1"
 	rel "p$1" "p$1" build >/dev/null 2>&1 && rel "p$1" "p$1" sign >/dev/null 2>&1 &&

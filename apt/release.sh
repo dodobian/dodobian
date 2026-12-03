@@ -61,6 +61,8 @@ tool=dodobian-aptly:$(printf %s "$image" | sha256sum | cut -c1-12)
 conf=${XDG_CONFIG_HOME:-$HOME/.config}/dodobian/release.conf
 
 die() { echo "$*" >&2; exit 1; }
+# The sha256 of the signed index of this tree: check records it, upload compares.
+inrelease_hash() { sha256sum <"$public/dists/$suite/InRelease" | cut -d' ' -f1; }
 
 # The commit a branch of the remote points at now, fetched so that its history is here to check.
 tip() {
@@ -157,6 +159,8 @@ fetch() {
 build() {
 	ls "$incoming"/*.deb >/dev/null 2>&1 || die "nothing in build/apt/incoming: run fetch first"
 	[ -s "$released" ] || die "no $released: run fetch first"
+	# A refused fetch leaves the last one standing: say which commit this tree is of.
+	echo "building the packages fetched for $(cat "$released")"
 	# First of all: a build that stops halfway must not leave an old signature or check standing.
 	rm -f "$public/dists/$suite/InRelease" "$public/dists/$suite/Release.gpg" "$state/checked"
 	# The commit this tree is built from goes with the tree: upload moves main to it.
@@ -296,7 +300,8 @@ check() {
 		apt-get update -qq --error-on=any
 		echo "removed cleanly"
 	'
-	sha256sum "$public/dists/$suite/InRelease" >"$state/checked"
+	# The hash alone, not the path: upload compares it with the InRelease of its own tree.
+	inrelease_hash >"$state/checked"
 	echo "checked; next: apt/release.sh upload"
 }
 
@@ -320,7 +325,8 @@ published_kept() {
 }
 
 upload() {
-	if ! { [ -f "$state/checked" ] && sha256sum -c --status "$state/checked"; }; then
+	h=$(cat "$state/checked" 2>/dev/null) || h=
+	if [ -z "$h" ] || [ "$h" != "$(inrelease_hash 2>/dev/null)" ]; then
 		die "the signed tree is not checked: run check first"
 	fi
 	load_conf
