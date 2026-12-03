@@ -144,7 +144,7 @@ glib-compile-schemas --strict --dry-run /usr/share/glib-2.0/schemas || { echo "t
 # The defaults as programs read them (compiled by the dpkg trigger): the theme shows the override was
 # taken whole, the button layout gives self-drawn title bars the buttons labwc draws.
 default_is() {
-	got=$(GSETTINGS_BACKEND=memory gsettings get "$1" "$2")
+	got=$(GSETTINGS_BACKEND=memory gsettings get "$1" "$2") || { echo "gsettings cannot read $1 $2"; exit 1; }
 	[ "$got" = "$3" ] || { echo "default $1 $2 is $got, not $3"; exit 1; }
 }
 default_is org.gnome.desktop.interface gtk-theme "'Chamarel'"
