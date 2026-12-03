@@ -3,15 +3,15 @@
 # Copyright (C) 2026 The Dodobian authors
 #
 # Names the packages a set of changed paths reaches, so that only those are built and tested.
-#   packages/<package>/...     that package (if it is still there at REV)
-#   labwc/patches/...          labwc
-#   brand/palette.json,        every package with a template among the palette's targets
-#   brand/tools/...
-#   other brand/ files         every package whose brand.list names the file
-#   packages/build.sh          every package
-# Anything else (docs, the site, apt/, CI, tools/) reaches no package. Give both names of a rename
-# (git --no-renames) and unquoted paths (git -c core.quotePath=false): a path git still quotes (a
-# newline, a quote or a backslash in it) cannot be mapped, and is refused.
+#   packages/<package>/...           that package (if it is still there at REV)
+#   labwc/patches/...                labwc
+#   brand/palette.json,              every package with a template among the palette's targets
+#   brand/tools/theme.py             (build.sh runs theme.py --check over them)
+#   other brand/ files               every package whose brand.list names the file
+#   packages/build.sh                every package
+# Anything else (docs, the site, apt/, CI, tools/, the other brand generators) reaches no package.
+# Give both names of a rename (git --no-renames) and unquoted paths (git -c core.quotePath=false):
+# a path git still quotes (a newline, a quote or a backslash in it) cannot be mapped, and is refused.
 #
 # Usage: git -c core.quotePath=false diff --no-renames --name-only A B | tools/changed-packages.sh REV
 #   REV is the commit the paths are read at (the one being pushed). Prints one package a line,
@@ -23,47 +23,55 @@ die() { echo "changed-packages: $*" >&2; exit 2; }
 rev=$1
 git rev-parse -q --verify "$rev^{commit}" >/dev/null || die "no commit $rev"
 
+# Every git question is asked on its own, its answer kept: no failure hides inside a pipeline.
 dirs=$(git ls-tree -d --name-only "$rev" packages/) || die "cannot list packages/ at $rev"
-# A package is a directory of packages/ with one of the four kinds build.sh knows.
-is_package() {
+all=
+for d in $dirs; do
+	p=${d#packages/}
+	case $p in *[!a-z0-9.+-]*) die "not a package name: $p" ;; esac
 	for k in debian/control series upstream components; do
-		git cat-file -e "$rev:packages/$1/$k" 2>/dev/null && return 0
+		if git cat-file -e "$rev:packages/$p/$k" 2>/dev/null; then all="$all $p"; break; fi
 	done
-	return 1
-}
-all_packages() {
-	printf '%s\n' "$dirs" | sed -n 's#^packages/##p' | while IFS= read -r p; do
-		if is_package "$p"; then echo "$p"; fi
-	done
-}
-palette_packages() {
-	if git cat-file -e "$rev:brand/palette.json" 2>/dev/null; then
-		pal=$(git show "$rev:brand/palette.json") || die "cannot read brand/palette.json at $rev"
-		printf '%s\n' "$pal" | grep -o '"packages/[^/"]*/' | sed 's#^"packages/##; s#/$##' || true
-	else
-		all_packages # no palette to ask: every package, rather than none
-	fi
-}
-brand_list_packages() { # brand/<file>
-	f=${1#brand/}
-	all_packages | while IFS= read -r p; do
-		git cat-file -e "$rev:packages/$p/brand.list" 2>/dev/null || continue
-		list=$(git show "$rev:packages/$p/brand.list") || die "cannot read packages/$p/brand.list at $rev"
-		if printf '%s\n' "$list" | grep -qxF -- "$f"; then echo "$p"; fi
-	done
-}
+done
+is_package() { case " $all " in *" $1 "*) return 0 ;; esac; return 1; }
 
-out=$(while IFS= read -r path; do
+if git cat-file -e "$rev:brand/palette.json" 2>/dev/null; then
+	pal=$(git show "$rev:brand/palette.json") || die "cannot read brand/palette.json at $rev"
+	# The text is in hand; a palette without targets names none.
+	targets=$(printf '%s\n' "$pal" | grep -o '"packages/[^/"]*/' | sed 's#^"packages/##; s#/$##' | sort -u)
+else
+	targets=$all # no palette to ask: every package, rather than none
+fi
+
+# The brand.list of every package, read once: "<package> <file>" a line.
+lists=
+for p in $all; do
+	git cat-file -e "$rev:packages/$p/brand.list" 2>/dev/null || continue
+	l=$(git show "$rev:packages/$p/brand.list") || die "cannot read packages/$p/brand.list at $rev"
+	lists="$lists$(printf '%s\n' "$l" | sed -e '/^#/d' -e '/^$/d' -e "s#^#$p #")
+"
+done
+
+out=
+while IFS= read -r path; do
 	case $path in
 	'"'*) die "cannot map a path git quotes: $path" ;;
-	packages/build.sh) all_packages ;;
+	packages/build.sh) out="$out $all" ;;
 	packages/*/*)
 		p=${path#packages/}; p=${p%%/*}
-		if is_package "$p"; then echo "$p"; fi
+		if is_package "$p"; then out="$out $p"; fi
 		;;
-	labwc/patches/*) echo labwc ;;
-	brand/palette.json | brand/tools/*) palette_packages ;;
-	brand/*) brand_list_packages "$path" ;;
+	labwc/patches/*) out="$out labwc" ;;
+	brand/palette.json | brand/tools/theme.py) out="$out $targets" ;;
+	brand/tools/*) ;;
+	brand/*)
+		f=${path#brand/}
+		while IFS=' ' read -r p lf; do
+			if [ "$lf" = "$f" ]; then out="$out $p"; fi
+		done <<EOF
+$lists
+EOF
+		;;
 	esac
-done) || exit 2
-[ -z "$out" ] || printf '%s\n' "$out" | sort -u
+done
+for p in $out; do echo "$p"; done | sort -u

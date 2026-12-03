@@ -35,13 +35,13 @@ the same checks on the whole tree, so an unwired hook is caught there.
 
 The pre-push hook builds and tests, with `packages/build.sh`, every package the pushed commits change
 (`tools/changed-packages.sh` names them: a package's own files, a Labwc patch, the palette or a brand
-file it uses), and every package whose `test-with` installs one of them; the installed ones are built
-first, and again when their build in `build/` is not of the sources being pushed. It needs docker and
-builds from the working tree, so a push that has packages to build must be `HEAD`, with nothing
-uncommitted in what the builds read. A package already built and tested at the same sources is not
-built again, so retrying a push that failed after a green build is quick. Logs go to `build/prepush/`.
-A push that changes only documents, the site or tools builds nothing; one that changes Labwc takes
-minutes.
+file it uses), and every package whose `test-with` installs one of them, the installed ones first. It
+builds each pushed commit from a snapshot of it (a detached `git worktree`), so what is built is what
+is pushed, whatever the working tree holds meanwhile. A package already built from the same sources,
+or built and tested at them in the last 24 hours, is skipped and says so: retrying a push that failed
+after a green build is quick. A `test-with` that names no package, or a cycle of them, refuses the
+push. It needs docker; logs go to `build/prepush/`. A push that changes only documents, the site or
+tools builds nothing; one that changes Labwc takes minutes.
 
 Each clone may also keep a list of words that must never be published, one per line, in
 `.git/info/forbidden-words` (inside `.git`, so never committed): host names, home paths, the names of

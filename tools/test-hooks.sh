@@ -93,7 +93,8 @@ done
 
 echo "== pre-push"
 # A bare remote, a stand-in builder that writes down each package it is asked for, fails on $NEEDLE
-# and leaves a .deb in build/ as the real one does, and five packages: alpha (a brand.list, a palette
+# and, as the real one, starts build/<package>/ afresh and leaves a .deb there (holding the
+# package's files, to show what was built), and five packages: alpha (a brand.list, a palette
 # target), beta (its test installs alpha), delta (its test installs needle), labwc, needle.
 git init -q --bare "$work/remote.git"
 git remote add origin "$work/remote.git"
@@ -104,8 +105,8 @@ put packages/build.sh '#!/bin/sh
 # Test stand-in for the package builder: writes the package down, fails on $NEEDLE.
 rm -rf "build/$1" && mkdir -p "build/$1"
 echo "$1" >>"$BUILT"
-[ "$1" != "$NEEDLE" ] || exit 1
-: >"build/$1/$1_1_all.deb"'
+[ "$1" != "$NEEDLE" ] || exit "${NEEDLE_RC:-1}"
+find "packages/$1" -type f | sort | xargs cat >"build/$1/$1_1_all.deb"'
 chmod +x packages/build.sh
 put packages/alpha/debian/control "Source: alpha"
 put packages/alpha/brand.list "svg/a.svg"
@@ -121,7 +122,9 @@ put .gitignore "build/"
 commit "pre-push: packages set up" pass "chore: add packages"
 
 # <label> <want: pass|fail> <packages built, in order, space-separated> <git push arguments...>
-# commit() resets and cleans the tree after each commit: make uncommitted edits after change().
+# A refusal may also be required to say $SAYS; with QUIET=1 the hook must not even skip a package
+# (stamps can hide a wrong set when nothing is built). commit() resets and cleans the tree after each
+# commit: make uncommitted edits after change().
 push() {
 	label=$1 want=$2 wanted=$3
 	shift 3
@@ -129,14 +132,19 @@ push() {
 	out=$(git push -q "$@" 2>&1) && rc=0 || rc=$?
 	got=$(tr '\n' ' ' <"$BUILT" | sed 's/ $//')
 	if { [ "$want" = pass ] && [ "$rc" = 0 ]; } || { [ "$want" = fail ] && [ "$rc" != 0 ]; }; then
-		if [ "$got" = "$wanted" ]; then ok "$label"; else bad "$label: built '$got', not '$wanted'"; fi
+		if [ "$got" != "$wanted" ]; then bad "$label: built '$got', not '$wanted'"
+		elif [ -n "${SAYS:-}" ] && ! printf '%s' "$out" | grep -qF -- "$SAYS"; then
+			bad "$label: does not say '$SAYS': $(printf '%s' "$out" | tail -n 2 | tr '\n' ' ')"
+		elif [ -n "${QUIET:-}" ] && printf '%s' "$out" | grep -q '^pre-push:'; then
+			bad "$label: the hook was not quiet: $(printf '%s' "$out" | grep '^pre-push:' | head -n 2 | tr '\n' ' ')"
+		else ok "$label"; fi
 	else bad "$label (exit $rc): $(printf '%s' "$out" | tail -n 2 | tr '\n' ' ')"; fi
 }
 change() { put "$1" "$(date +%s%N)"; commit "change $1" pass "chore: change $1" >/dev/null; }
 
 push "new branch: every package its commits reach, installed ones first" pass "alpha beta needle delta labwc" -u origin main
 change docs/a.md
-push "docs only: nothing built" pass "" origin main
+QUIET=1 push "docs only: nothing built" pass "" origin main
 change packages/beta/x
 push "a package's file: that package; what its test installs is fresh" pass "beta" origin main
 change packages/alpha/x
@@ -145,7 +153,9 @@ change labwc/patches/0001.patch
 push "a labwc patch: labwc" pass "labwc" origin main
 put brand/palette.json "{\"targets\": [{\"template\": \"packages/alpha/x.in\"}], \"n\": $(date +%s%N)}"
 commit "change the palette" pass "chore: change the palette" >/dev/null
-push "the palette: the packages it fills and their dependents" pass "alpha beta" origin main
+push "the palette: its targets and their dependents, nothing else" pass "alpha beta" origin main
+change brand/tools/wordmark.py
+QUIET=1 push "a brand generator other than theme.py: nothing built" pass "" origin main
 change brand/svg/a.svg
 push "a brand file: the packages listing it" pass "alpha beta" origin main
 git mv brand/svg/a.svg brand/svg/renamed.svg
@@ -156,43 +166,62 @@ push "a path with a non-ASCII name: its package" pass "alpha beta" origin main
 change packages/beta/y
 rm -f build/alpha/.prepush-src
 push "a stale build of an installed package: rebuilt first" pass "alpha beta" origin main
+change packages/beta/t
+printf 'tampered\n' >>build/alpha/alpha_1_all.deb
+push "an installed package's .deb changed by hand: rebuilt first" pass "alpha beta" origin main
 change packages/alpha/y
-NEEDLE=beta push "a package that fails: refused" fail "alpha beta" origin main
-push "the retry: what passed at these sources is not built again" pass "beta" origin main
-change packages/beta/z
-printf 'edit\n' >>packages/alpha/x
-push "uncommitted changes in a package a test installs: refused" fail "" origin main
-git checkout -q -- packages/alpha/x
-change packages/delta/x
-printf 'edit\n' >>packages/needle/debian/control
-push "uncommitted changes in an installed package outside the palette: refused" fail "" origin main
-git checkout -q -- packages/needle/debian/control
+NEEDLE=beta SAYS="beta failed to build or test" push "a package that fails: refused" fail "alpha beta" origin main
+NEEDLE=beta NEEDLE_RC=2 SAYS="could not build beta" push "a build that could not run: not checked" fail "beta" origin main
+push "the retry: what passed at these sources is skipped" pass "beta" origin main
+change packages/alpha/z
+printf 'EDIT-IN-THE-TREE\n' >>packages/alpha/z
+push "an uncommitted edit: goes through" pass "alpha beta" origin main
+if grep -q EDIT-IN-THE-TREE build/alpha/*.deb; then bad "the build took the uncommitted edit"
+else ok "the build is of the commit, not of the working tree"; fi
+git checkout -q -- packages/alpha/z
 change labwc/patches/0002.patch
 printf 'draft\n' >brand/draft.txt
-# beta and delta are still unpushed; needle, which delta's test installs, was last built before the
-# palette changed, and every build reads the palette: built again first.
-push "an untracked file the builds do not read: goes through" pass "beta needle delta labwc" origin main
+push "an untracked file in brand/: goes through" pass "labwc" origin main
 rm -f brand/draft.txt
 change packages/alpha/w
 change packages/alpha/u
-push "a commit that is not HEAD: refused" fail "" origin HEAD~1:refs/heads/main
-push "HEAD itself" pass "alpha beta" origin main
+push "a commit that is not HEAD: that commit is built" pass "alpha beta" origin HEAD~1:refs/heads/main
+push "then HEAD" pass "alpha beta" origin main
 git checkout -q -b docs-only
 change docs/c.md
 git checkout -q main
 push "another branch, docs only, not HEAD: goes through" pass "" origin docs-only
 change packages/alpha/v
-DODOBIAN_DOCKER="$work/no-docker" push "no docker, a package changed: refused" fail "" origin main
+DODOBIAN_DOCKER="$work/no-docker" SAYS="docker is missing" push "no docker, a package changed: refused" fail "" origin main
 push "the same with docker" pass "alpha beta" origin main
 change docs/b.md
 DODOBIAN_DOCKER="$work/no-docker" push "no docker, docs only: goes through" pass "" origin main
+put packages/needle/test-with "delta"
+commit "a test-with cycle" pass "chore: make a test-with cycle" >/dev/null
+SAYS="test-with cycle" push "a test-with cycle: refused" fail "" origin main
+git rm -q packages/needle/test-with
+commit "no cycle" pass "chore: drop the cycle" >/dev/null
+push "the cycle undone: nothing to build" pass "" origin main
+put packages/beta/test-with "$(printf 'alpha\ngone')"
+commit "a test-with naming no package" pass "chore: name a missing package" >/dev/null
+SAYS="names gone, which is not a package" push "a test-with naming no package: refused" fail "" origin main
+put packages/beta/test-with "alpha"
+commit "test-with fixed" pass "chore: fix test-with" >/dev/null
+push "test-with fixed: nothing to build" pass "" origin main
+git checkout -q -b via-url
+change docs/u.md
+QUIET=1 push "a new branch pushed to a URL: only its own commits" pass "" "$work/remote.git" via-url
+git checkout -q main
 # A new branch whose only new commit is a merge, with a conflict resolved inside a package.
 git checkout -q -b left; change packages/needle/k; push "left branch" pass "needle delta" origin left
 git checkout -q main; git checkout -q -b right; change packages/needle/k; push "right branch" pass "needle delta" origin right
 git checkout -q -b merged left
-git merge -q right >/dev/null 2>&1 || true
+git merge -q right >/dev/null 2>&1 && rc=0 || rc=$?
+if [ "$rc" != 0 ] && [ -f "$(git rev-parse --git-path MERGE_HEAD)" ]; then ok "the merge stops on a conflict"
+else bad "the merge did not stop on a conflict (exit $rc)"; fi
 put packages/needle/k "resolved"
 commit "merge" pass "chore: merge right into left" >/dev/null
+if [ "$(git rev-list --parents -n 1 HEAD | wc -w)" = 3 ]; then ok "a merge commit"; else bad "not a merge commit"; fi
 push "a new branch of one merge: the package it resolves" pass "needle delta" origin merged
 git checkout -q main
 git branch topic
@@ -200,6 +229,8 @@ push "a new branch with nothing new: nothing built" pass "" origin topic
 push "deleting a branch: nothing built" pass "" origin --delete topic
 git tag v1
 push "a tag: nothing built" pass "" origin v1
+if [ "$(git worktree list | wc -l)" = 1 ]; then ok "no worktree left behind"
+else bad "worktrees left: $(git worktree list | tail -n +2 | tr '\n' ' ')"; fi
 
 echo "== $failures failed"
 [ "$failures" = 0 ]
