@@ -4,6 +4,7 @@ dodo-session (0.11.1) unstable; urgency=medium
     closes the programs started from them: a program started from the
     Applications menu, a launcher or a desktop icon runs in the control
     group of that service, and the service now stops only its own process.
+    The end of the session still closes them.
 
  -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Thu, 03 Dec 2026 00:15:00 +0400
 

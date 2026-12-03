@@ -73,7 +73,10 @@ done
 
 # systemd --user outlives the compositor: clean before and after, or a re-login
 # (or a compositor crash) leaves the session units failed.
+# The panels and the desktop icons stop only their own process (KillMode=process), so that a
+# restart keeps the programs started from them; the session's end takes those programs too.
 clean() {
+	systemctl --user kill dodo-panel.service dodo-xfdesktop.service 2>/dev/null
 	systemctl --user stop dodo-session.target graphical-session.target \
 		graphical-session-pre.target 2>/dev/null
 	systemctl --user stop xdg-desktop-portal.service xdg-desktop-portal-gtk.service \
