@@ -10,8 +10,9 @@
 # (icons.screen0.yaml, one per monitor) are read:
 #   - off: the icons are shown on the other output, but its layout gets none of them, and the
 #     main output's layout is as it was;
-#   - on: both layouts are as at the start, and the icons are shown on the main output again (one
-#     pixel where the first icon of each output is drawn, on a black background).
+#   - on: both layouts are as at the start, and every icon is shown on the main output again,
+#     none left on the other (anything drawn over the black background of each output); and its
+#     places are saved again (a smaller mode moves an icon, and the move is written).
 export DEBIAN_FRONTEND=noninteractive
 apt-get install -y -qq --no-install-recommends labwc dbus-daemon xfconf wlr-randr grim swaybg \
 	>/dev/null
@@ -38,26 +39,35 @@ layouts() {
 			printf '%s %s\n' "$name" "$(echo "$rest" | tr ' ' '\n' | sort | tr '\n' ' ')"
 		done | sort
 }
-# "icon" if an icon is drawn at the top left of the output starting at x = $1, else "none"
-icon() {
-	v=$(grim -g "$(($1 + 60)),40 1x1" -t ppm - 2>/dev/null | tail -c 3 | od -An -tu1 |
-		awk 'NF == 3 { print int(0.299 * $1 + 0.587 * $2 + 0.114 * $3) }')
-	case $v in '' | *[!0-9]*) echo "no-shot" ;; *) [ "$v" -gt 60 ] && echo icon || echo none ;; esac
+# "icons" if anything is drawn on the output at X,Y of W x H on the black background (the whole
+# output, grabbed at a quarter of its size), else "none"
+icons() {
+	n=$(grim -g "$1,$2 $3x$4" -s 0.25 -t ppm - 2>/dev/null | tail -c $(($3 * $4 * 3 / 16)) |
+		od -An -v -tu1 | awk '{ for (i = 1; i <= NF; i++) if ($i > 60) n++ } END { print n + 0 }')
+	case $n in '' | *[!0-9]*) echo "no-shot" ;; 0) echo none ;; *) echo icons ;; esac
 }
+left() { icons 0 0 1280 720; }
+right() { icons 1280 0 1920 1080; }
 wlr-randr --output HEADLESS-1 --custom-mode 1280x720 --pos 0,0 \
 	--output HEADLESS-2 --custom-mode 1920x1080 --pos 1280,0
 sleep 0.5
 swaybg -c 000000 >/dev/null 2>&1 & sleep 0.5
 xfdesktop > "$RUN/xfdesktop.log" 2>&1 & sleep 6
 start=$(layouts)
-check "start: the icons on the main output" "none icon" "$(icon 0) $(icon 1280)"
+check "start: the icons on the main output only" "none icons" "$(left) $(right)"
 check "start: the main output's layout holds the files" 5 "$(echo "$start" | grep '^H2 ' | grep -o 'file' | wc -l)"
 wlr-randr --output HEADLESS-2 --off; sleep 5
-check "off: the icons shown on the other output" icon "$(icon 0)"
+check "off: the icons shown on the other output" icons "$(left)"
 check "off: the layouts as at the start" "$start" "$(layouts)"
 wlr-randr --output HEADLESS-2 --on --custom-mode 1920x1080 --pos 1280,0; sleep 5
 check "on: the layouts as at the start" "$start" "$(layouts)"
-check "on: the icons back on the main output" "none icon" "$(icon 0) $(icon 1280)"
+check "on: every icon back on the main output" "none icons" "$(left) $(right)"
+# Back home, places are saved again: a smaller mode leaves the icon in the last row (file1, row 6)
+# outside the grid, it is placed anew, and that place is written
+wlr-randr --output HEADLESS-2 --custom-mode 1280x720; sleep 5
+file1=$(layouts | grep '^H2 ' | tr ' ' '\n' | grep '^file1.txt@' || echo none)
+check "on: places are saved again" written \
+	"$(case $file1 in none) echo "not in the layout" ;; *@6,0) echo "kept at row 6" ;; *) echo written ;; esac)"
 echo DONE
 xfdesktop --quit; sleep 1
 labwc --exit
