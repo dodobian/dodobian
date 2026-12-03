@@ -6,26 +6,28 @@ Description: attach the Places menu and the panel's own menu to the panel
  (Chamarel) they come out light, while the menus of every other plugin, which
  libxfce4panel attaches to the plugin, take the panel's colours. Both menus
  are now attached, the Places menu to its plugin and the panel's menu to the
- panel window; GTK detaches a menu when it is destroyed, as both already are.
- Folder submenus are attached to their items by GTK and follow.
+ panel window. Folder submenus are attached to their items by GTK and follow.
+ .
+ Attaching takes a reference to the menu that only detaching gives back. The
+ Places menu is destroyed when it closes, which detaches it. The panel's menu
+ was only unreferenced, so it is now detached first: otherwise every right
+ click would leave a whole menu alive for as long as the panel.
 Author: The Dodobian authors
 Forwarded: no
-Last-Update: 2026-12-02
+Last-Update: 2026-12-03
 ---
---- a/plugins/directorymenu/directorymenu.c
-+++ b/plugins/directorymenu/directorymenu.c
-@@ -1299,6 +1299,8 @@
-     }
- 
-   menu = gtk_menu_new ();
-+  /* attached, the menu is styled as a child of the panel, as the menus of other plugins */
-+  gtk_menu_attach_to_widget (GTK_MENU (menu), GTK_WIDGET (plugin), NULL);
-   g_signal_connect (G_OBJECT (menu), "deactivate",
-                     G_CALLBACK (directory_menu_plugin_deactivate), plugin);
- 
 --- a/panel/panel-window.c
 +++ b/panel/panel-window.c
-@@ -3898,6 +3898,8 @@
+@@ -3876,6 +3876,8 @@ panel_window_menu_deactivate (GtkMenu *menu,
+   /* thaw autohide block */
+   panel_window_thaw_autohide (window);
+ 
++  /* the attachment holds a reference of its own: without this the menu lives as long as the panel */
++  gtk_menu_detach (menu);
+   g_object_unref (G_OBJECT (menu));
+ }
+ 
+@@ -3898,6 +3900,8 @@ panel_window_menu_popup (PanelWindow *window,
    /* create menu */
    menu = gtk_menu_new ();
    gtk_menu_set_screen (GTK_MENU (menu), gtk_window_get_screen (GTK_WINDOW (window)));
@@ -34,3 +36,14 @@ Last-Update: 2026-12-02
    g_object_ref_sink (G_OBJECT (menu));
    g_signal_connect (G_OBJECT (menu), "deactivate",
                      G_CALLBACK (panel_window_menu_deactivate), window);
+--- a/plugins/directorymenu/directorymenu.c
++++ b/plugins/directorymenu/directorymenu.c
+@@ -1299,6 +1299,8 @@ directory_menu_plugin_menu (GtkWidget *button,
+     }
+ 
+   menu = gtk_menu_new ();
++  /* attached, the menu is styled as a child of the panel, as the menus of other plugins */
++  gtk_menu_attach_to_widget (GTK_MENU (menu), GTK_WIDGET (plugin), NULL);
+   g_signal_connect (G_OBJECT (menu), "deactivate",
+                     G_CALLBACK (directory_menu_plugin_deactivate), plugin);
+ 
