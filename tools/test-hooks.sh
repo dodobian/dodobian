@@ -31,6 +31,8 @@ git add -A
 git commit -q --no-verify -m "chore: start"
 git config core.hooksPath .githooks
 printf '# test list\nzebrafinch\n' >"$(git rev-parse --git-path info/forbidden-words)"
+# The pre-commit hook runs these tests when tools/ changes; inside them it must not start them again.
+export DODOBIAN_HOOK_TEST=1
 cyr=$(printf '\320\224\320\276\320\264\320\276')
 
 # <label> <want: pass|fail> <message>: commit what is staged; a refused commit is unstaged again.
@@ -75,6 +77,55 @@ put docs/g.md "fine"
 export DODOBIAN_SHELLCHECK=no-such-shellcheck
 commit "shellcheck missing: refused" fail "docs: add g"
 unset DODOBIAN_SHELLCHECK
+
+echo "== pre-commit: tests on a snapshot of the index"
+# A stand-in theme check that fails when brand/stale exists in the tree it is run from, and a
+# stand-in for these hook tests that fails when tools/fail exists there.
+put brand/tools/theme.py 'import pathlib, sys
+root = pathlib.Path(__file__).resolve().parents[2]
+sys.exit(1 if (root / "brand" / "stale").exists() else 0)'
+git commit -q --no-verify -m "chore: a stand-in theme check"
+put brand/palette.json '{}'
+commit "brand/ staged, the check passes: goes through" pass "chore: a palette"
+put brand/stale "x"
+commit "brand/ staged, the check fails: refused" fail "chore: a stale theme"
+put brand/palette.json '{"n": 1}'
+printf 'x\n' >brand/stale
+commit "the working tree fails the check, the index does not: goes through" pass "chore: the index decides"
+put brand/stale "x"
+git commit -q --no-verify -m "chore: a stale theme, past the hook"
+put packages/p/f "x"
+commit "packages/ staged with a failing check: refused" fail "chore: a package file"
+put docs/d.md "x"
+commit "neither brand/ nor packages/ staged: the check does not run" pass "docs: a document"
+git rm -q brand/stale
+git commit -q --no-verify -m "chore: no stale theme"
+# shellcheck disable=SC2016 # the stand-in is text; $0 must stay literal
+put tools/test-hooks.sh '#!/bin/sh
+# Test stand-in for the hook tests: fails when tools/fail is next to it.
+[ ! -e "$(dirname "$0")/fail" ]'
+chmod +x tools/test-hooks.sh && git add tools/test-hooks.sh
+git commit -q --no-verify -m "chore: a stand-in for the hook tests"
+put tools/fail "x"
+DODOBIAN_HOOK_TEST='' commit "tools/ staged, the hook tests fail: refused" fail "chore: break the hook tests"
+put tools/note.txt "x"
+DODOBIAN_HOOK_TEST='' commit "tools/ staged, the hook tests pass: goes through" pass "chore: a note in tools"
+put tools/fail "x"
+commit "inside the hook tests: they do not run themselves again" pass "chore: a note, from inside"
+# A stand-in for the archive tests that fails when apt/fail exists in the working tree.
+# shellcheck disable=SC2016 # the stand-in is text; $0 must stay literal
+put apt/test.sh '#!/bin/sh
+# Test stand-in for the archive tests: fails when apt/fail is next to it.
+[ ! -e "$(dirname "$0")/fail" ]'
+chmod +x apt/test.sh && git add apt/test.sh
+git commit -q --no-verify -m "chore: a stand-in for the archive tests"
+put apt/fail "x"
+commit "apt/ staged, the archive tests fail: refused" fail "chore: break the archive"
+put apt/note.txt "x"
+commit "apt/ staged, the archive tests pass: goes through" pass "chore: a note in apt"
+put apt/other.txt "x"
+printf 'unstaged\n' >>apt/note.txt
+commit "apt/ staged with unstaged changes in apt/: refused" fail "chore: half of apt"
 
 echo "== commit-msg"
 for m in "Add a file" "feat: Add a file" "feat: add a file." "feature: add a file" "feat(Scope): add a file" \
