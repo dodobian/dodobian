@@ -7,16 +7,17 @@
 # archive signing subkey (apt/keygen.sh). Neither CI nor the server ever sees the key.
 #
 # Usage: apt/release.sh <step>, the steps in this order:
-#   fetch [run-id]  packages of the green CI run for the commit dev points at (or of run-id, a push,
-#                   schedule or manual run of this repository on a commit in dev's history), which
-#                   must have main in its history: a release moves main forward only
+#   fetch [run-id]  packages of the green push or manual CI run of the commit dev points at (or of
+#                   run-id: a push or manual run on dev's history, or a scheduled rebuild, which GitHub
+#                   runs on main), whose commit must have main in its history: main moves forward only
 #   build           add what is new to the aptly repo, snapshot it, publish the snapshot unsigned
 #   sign            sign the Release file (InRelease, Release.gpg) with the archive subkey
 #   check           in a clean debian:forky container, served as apt.dodobian.org over local http:
 #                   install the keyring package, apt update (amd64, arm64, sources) with that key only,
 #                   install our packages, prove the pin beats a higher Debian version, remove the keyring
 #   upload          rsync the checked tree to the server (asks first): files, then indexes, then Release;
-#                   then move main to the released commit (a plain push: fast-forward or nothing)
+#                   then move main to the commit that tree was built from (a plain push: fast-forward or
+#                   nothing), after checking again that it is still on dev and main has not moved aside
 #
 # Branches (CONTRIBUTING.md, "How a change reaches users"): work is pushed to dev, CI builds and tests
 # it there, a release takes a green dev commit, and main always names what the archive holds.
@@ -110,20 +111,27 @@ take() { # <dir> <arch of the build>
 }
 
 fetch() {
-	rm -f "$released"
+	# New packages void the old check: build, sign and check must run again before an upload.
+	rm -f "$released" "$state/checked"
+	case ${1:-0} in *[!0-9]*) die "a run id is a number, not $1" ;; esac
 	sha=$(tip "$from") || exit 1
-	run=${1:-$(gh run list -R "$repo" --workflow packages.yml --commit "$sha" --status success \
-		--json databaseId,event -q '[.[] | select(.event == "push" or .event == "schedule"
-			or .event == "workflow_dispatch")][0].databaseId // empty')}
-	[ -n "$run" ] || die "no green packages run for $from ($sha) yet"
+	run=${1:-$(gh run list -R "$repo" --workflow packages.yml --branch "$from" --commit "$sha" --status success \
+		--json databaseId,event -q '[.[] | select(.event == "push" or .event == "workflow_dispatch")][0].databaseId // empty')}
+	[ -n "$run" ] || die "no green push or manual packages run for $from ($sha) yet"
 	# Only what this repository built from dev: a fork's pull request can be called dev too.
 	info=$(gh api "repos/$repo/actions/runs/$run" \
-		-q '[.head_repository.full_name, .event, .head_branch, .head_sha, .conclusion, .name] | join(" ")')
-	# shellcheck disable=SC2086 # six words, split on purpose
+		-q '[.head_repository.full_name, .event, .head_branch, .head_sha, .conclusion, .name, .path] | join(" ")')
+	# shellcheck disable=SC2086 # seven words, split on purpose
 	set -- $info
 	[ "$1" = "$repo" ] || die "run $run was built in $1, not $repo"
 	case $2 in push | schedule | workflow_dispatch) ;; *) die "run $run is a $2 run" ;; esac
-	[ "$3" = "$from" ] || die "run $run built $3, not $from"
+	# Push and manual runs of dev; GitHub runs a schedule on the default branch, main, and such a
+	# rebuild (a new Debian revision) is of the released commit, which is on dev too.
+	case "$2 $3" in
+	"push $from" | "workflow_dispatch $from" | "schedule $to") ;;
+	*) die "run $run built $3, not $from (a $2 run)" ;;
+	esac
+	[ "${7:-}" = .github/workflows/packages.yml ] || die "run $run is of ${7:-no workflow}, not packages.yml"
 	# The newest green run is on dev itself; a run named by hand may be an older dev commit
 	# (when the newest one is red or still building), but never one outside dev's history.
 	git -C "$root" merge-base --is-ancestor "$4" "$sha" 2>/dev/null ||
@@ -146,8 +154,11 @@ fetch() {
 
 build() {
 	ls "$incoming"/*.deb >/dev/null 2>&1 || die "nothing in build/apt/incoming: run fetch first"
+	[ -s "$released" ] || die "no $released: run fetch first"
 	# First of all: a build that stops halfway must not leave an old signature or check standing.
 	rm -f "$public/dists/$suite/InRelease" "$public/dists/$suite/Release.gpg" "$state/checked"
+	# The commit this tree is built from goes with the tree: upload moves main to it.
+	{ mkdir -p "$state" && cp "$released" "$state/commit"; } || die "cannot record the commit in $state"
 	if [ ! -f "$state/db/CURRENT" ]; then
 		# An empty state may start an archive only where the target has none: no answer must not
 		# read as "no release", or upload would wipe what is published.
@@ -312,13 +323,19 @@ upload() {
 	fi
 	load_conf
 	published_kept
-	# The commit these packages were built from: main moves to it once they are uploaded.
-	c=$(cat "$released" 2>/dev/null) || die "no $released: run fetch first"
-	case $c in '' | *[!0-9a-f]*) die "$released does not hold a commit: run fetch again" ;; esac
+	# The commit this tree was built from: main moves to it once the tree is uploaded. A fetch since
+	# the build would name other packages, so the two must agree.
+	c=$(cat "$state/commit" 2>/dev/null) || die "no $state/commit: run build, sign and check first"
+	case $c in '' | *[!0-9a-f]*) die "$state/commit does not hold a commit: run fetch and build again" ;; esac
+	[ "$(cat "$released" 2>/dev/null)" = "$c" ] ||
+		die "fetched again since the tree was built from $c: run build, sign and check again"
 	now=$(tip "$to") || exit 1
 	git -C "$root" merge-base --is-ancestor "$now" "$c" 2>/dev/null ||
 		die "$to ($now) is no longer in the history of $c: run fetch again"
-	echo "upload $public/ to $upload_to ($site), then move $to to $c?"
+	tip_from=$(tip "$from") || exit 1
+	git -C "$root" merge-base --is-ancestor "$c" "$tip_from" 2>/dev/null ||
+		die "$c is no longer on $from ($tip_from): it was rewritten since fetch; nothing uploaded"
+	echo "upload $public/ to $upload_to ($site), then move $to on $remote to $c?"
 	printf 'type yes: '
 	read -r answer
 	[ "$answer" = yes ] || die "not uploaded"
@@ -328,16 +345,17 @@ upload() {
 	d=$public/dists/$suite
 	# A client updating in the middle must never get a Release naming a file that is not there yet:
 	# package files, then the indexes, then the signed Release last, and only then the deletions.
-	r "$public/pool/" "${upload_to}pool/"
+	half="upload stopped half-way; $to was not moved: run upload again"
+	r "$public/pool/" "${upload_to}pool/" || die "$half"
 	r --exclude="/$suite/InRelease" --exclude="/$suite/Release" --exclude="/$suite/Release.gpg" \
-		"$public/dists/" "${upload_to}dists/"
-	r "$d/Release" "$d/Release.gpg" "$d/InRelease" "${upload_to}dists/$suite/"
-	r --delete "$public/" "$upload_to"
+		"$public/dists/" "${upload_to}dists/" || die "$half"
+	r "$d/Release" "$d/Release.gpg" "$d/InRelease" "${upload_to}dists/$suite/" || die "$half"
+	r --delete "$public/" "$upload_to" || die "$half"
 	echo "uploaded"
 	if [ "$now" = "$c" ]; then
-		echo "$to already names $c"
+		echo "$to on $remote already names $c"
 	elif git -C "$root" push -q "$remote" "$c:refs/heads/$to"; then
-		echo "$to moved to $c"
+		echo "$to on $remote moved to $c"
 	else
 		die "uploaded, but $to was not moved; move it with: git push $remote $c:refs/heads/$to"
 	fi
@@ -348,5 +366,5 @@ step=${1:-}
 case $step in
 fetch) fetch "$@" ;;
 build | sign | check | upload) "$step" ;;
-*) sed -n '9,19p' "$0" >&2; exit 2 ;;
+*) sed -n '9,20p' "$0" >&2; exit 2 ;;
 esac

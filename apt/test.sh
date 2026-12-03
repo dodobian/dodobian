@@ -59,7 +59,13 @@ fixtures() {
 	older=$(git -C "$root" rev-parse HEAD~1 2>/dev/null) || { say "HEAD has no parent here (shallow clone?)"; exit 2; }
 	oldest=$(git -C "$root" rev-parse HEAD~2 2>/dev/null) || { say "HEAD~1 has no parent here (shallow clone?)"; exit 2; }
 	git clone -q --bare "$root" "$work/remote.git" || { say "cannot make the throwaway remote"; exit 2; }
-	export DODOBIAN_GIT_REMOTE=$work/remote.git
+	# release.sh runs in its own clone whose origin is that remote: even a copy that forgot
+	# DODOBIAN_GIT_REMOTE can neither reach GitHub nor write into this repository.
+	git clone -q "$root" "$work/clone" || { say "cannot clone this repository"; exit 2; }
+	git -C "$work/clone" remote set-url origin "$work/remote.git"
+	unset DODOBIAN_GIT_REMOTE
+	# A commit that exists but is on no branch the release reads.
+	aside=$(git -C "$work/clone" commit-tree -m aside "$older^{tree}") || { say "cannot make a commit aside"; exit 2; }
 	reset_remote
 	real_rsync=$(command -v rsync)
 
@@ -128,7 +134,8 @@ fixtures() {
 	*) echo "gh stub: $*" >&2; exit 1 ;;
 	esac
 	EOF
-	printf '#!/bin/sh\necho "$*" >>"%s/rsync.log"\nexec %s "$@"\n' "$work" "$real_rsync" >"$work/bin/rsync"
+	# RSYNC_FAIL_ON makes the call whose arguments contain it fail, as a dropped connection would.
+	printf '#!/bin/sh\necho "$*" >>"%s/rsync.log"\ncase "$*" in *"${RSYNC_FAIL_ON:-NEVER}"*) echo "rsync stub: failing" >&2; exit 23 ;; esac\nexec %s "$@"\n' "$work" "$real_rsync" >"$work/bin/rsync"
 	chmod +x "$work/bin/gh" "$work/bin/rsync"
 	export PATH=$work/bin:$PATH
 
@@ -146,16 +153,18 @@ reset_remote() {
 }
 remote_main() { git -C "$work/remote.git" rev-parse refs/heads/main; }
 # A release.sh run in its own state, with a given target: rel <state> <target conf> <args...>
-rel() { local st=$1 cf=$2; shift 2; env DODOBIAN_ROOT="$root" DODOBIAN_INCOMING="$work/incoming" DODOBIAN_APTLY_ROOT="$work/st-$st" XDG_CONFIG_HOME="$work/cfg-$cf" sh "$RELEASE" "$@"; }
-run_as() { # <artifact set> <run> <repo event branch sha conclusion name>
-	export STUB_ART=$work/art-$1 STUB_RUN=$2 STUB_INFO=$3; }
+rel() { local st=$1 cf=$2; shift 2; env DODOBIAN_ROOT="$work/clone" DODOBIAN_INCOMING="$work/incoming" DODOBIAN_APTLY_ROOT="$work/st-$st" XDG_CONFIG_HOME="$work/cfg-$cf" sh "$RELEASE" "$@"; }
+run_as() { # <artifact set> <run> <repo event branch sha conclusion name [workflow path]>
+	local info=$3
+	[ "$(printf '%s' "$info" | wc -w)" -ge 7 ] || info="$info .github/workflows/packages.yml"
+	export STUB_ART=$work/art-$1 STUB_RUN=$2 STUB_INFO=$info; }
 fresh_target() { rm -rf "$work/t-$1"; mkdir -p "$work/t-$1"; mkdir -p "$work/cfg-$1/dodobian"
 	printf "upload_to='%s/'\nupload_ssh=ssh\n" "$work/t-$1" >"$work/cfg-$1/dodobian/release.conf"; }
 
 # ---------------------------------------------------------------- cases
 
 case_fetch() {
-	step "fetch: only this repository's push, schedule or manual runs on dev's history, ahead of main"
+	step "fetch: only this repository's push or manual runs on dev's history, or scheduled rebuilds, ahead of main"
 	local repo=dodobian/dodobian
 	reset_remote
 	run_as good 1 "$repo push dev $dev success packages"
@@ -169,18 +178,25 @@ case_fetch() {
 	run_as good 3 "$repo pull_request dev $dev success packages"
 	expect "pull request run refused" fail "pull_request run" "" rel f held fetch 3
 	run_as good 4 "$repo push main $dev success packages"
-	expect "run of main refused" fail "built main, not dev" "" rel f held fetch 4
+	expect "push run of main refused" fail "built main, not dev" "" rel f held fetch 4
+	run_as good 5 "$repo schedule main $older success packages"
+	expect "scheduled rebuild (on main) of a commit on dev" pass "CI run 5" "" rel f held fetch 5
+	run_as good 6 "$repo schedule dev $dev success packages"
+	expect "a scheduled run on dev is not one GitHub makes: refused" fail "built dev, not dev (a schedule run)" "" rel f held fetch 6
 	reset_remote "$oldest"
-	run_as good 5 "$repo push dev $older success packages"
-	expect "older dev commit by run id" pass "CI run 5" "" rel f held fetch 5
+	run_as good 7 "$repo push dev $older success packages"
+	expect "older dev commit by run id" pass "CI run 7" "" rel f held fetch 7
 	reset_remote
-	run_as good 6 "$repo push dev 0123456789abcdef0123456789abcdef01234567 success packages"
-	expect "commit outside dev's history refused" fail "not in the history" "" rel f held fetch 6
-	run_as good 7 "$repo push dev $dev failure packages"
-	expect "red run refused" fail "failure" "" rel f held fetch 7
+	run_as good 8 "$repo push dev $aside success packages"
+	expect "a commit that exists but is not on dev: refused" fail "not in the history of dev" "" rel f held fetch 8
+	run_as good 9 "$repo push dev $dev failure packages"
+	expect "red run refused" fail "failure" "" rel f held fetch 9
+	run_as good 10 "$repo push dev $dev success packages .github/workflows/other.yml"
+	expect "a run of another workflow named packages: refused" fail "not packages.yml" "" rel f held fetch 10
+	expect "a run id that is not a number: refused" fail "is a number" "" rel f held fetch "1;x"
 	reset_remote "$dev"
-	run_as good 8 "$repo push dev $older success packages"
-	expect "a commit main is already past: refused" fail "forward only" "" rel f held fetch 8
+	run_as good 11 "$repo push dev $older success packages"
+	expect "a commit main is already past: refused" fail "forward only" "" rel f held fetch 11
 	reset_remote
 }
 
@@ -207,13 +223,24 @@ case_release() {
 	expect "upload refused when the target cannot be asked" fail "cannot ask" "yes" rel a down upload
 	expect "upload answered no sends nothing" fail "not uploaded" "no" rel a a upload
 	[ -z "$(ls -A "$work/t-a")" ] && ok "target still empty after no" || bad "files sent after no"
+	git -C "$work/clone" push -q origin "$aside:refs/heads/aside"
+	reset_remote "$aside"
+	expect "upload refused when main moved aside since fetch" fail "no longer in the history of $dev" "yes" rel a a upload
+	reset_remote "$older"
+	git -C "$work/remote.git" update-ref refs/heads/dev "$older"
+	expect "upload refused when dev was rewritten since fetch" fail "rewritten since fetch" "yes" rel a a upload
 	reset_remote
-	git -C "$work/remote.git" update-ref refs/heads/main "$(git -C "$work/remote.git" commit-tree -m elsewhere "$older^{tree}")"
-	expect "upload refused when main moved aside since fetch" fail "run fetch again" "yes" rel a a upload
-	[ -z "$(ls -A "$work/t-a")" ] && ok "target still empty after that refusal" || bad "files sent although main moved aside"
-	reset_remote
+	printf '%s\n' "$older" >"$work/commit"
+	expect "upload refused when fetched again since the build" fail "fetched again since the tree was built" "yes" rel a a upload
+	printf '%s\n' "$dev" >"$work/commit"
+	[ -z "$(ls -A "$work/t-a")" ] && ok "target still empty after those refusals" || bad "files sent although refused"
+	RSYNC_FAIL_ON="--exclude=/$suite/InRelease" expect "an upload cut off half-way says main was not moved" fail "half-way; main was not moved" "yes" rel a a upload
+	[ "$(remote_main)" = "$older" ] && ok "main not moved by the cut-off upload" || bad "main moved to $(remote_main) by a cut-off upload"
+	printf '#!/bin/sh\nexit 1\n' >"$work/remote.git/hooks/pre-receive"; chmod +x "$work/remote.git/hooks/pre-receive"
+	expect "an upload whose push of main is refused says how to finish" fail "was not moved; move it with" "yes" rel a a upload
+	rm -f "$work/remote.git/hooks/pre-receive"
 	: >"$work/rsync.log"
-	expect "first upload moves main" pass "main moved to $dev" "yes" rel a a upload || return 1
+	expect "first upload moves main" pass "main on origin moved to $dev" "yes" rel a a upload || return 1
 	[ "$(remote_main)" = "$dev" ] && ok "main names the released commit" || bad "main is $(remote_main), not $dev"
 	# Order: files, then indexes without the Release files, then the Release files, then deletions.
 	awk '/--list-only/ { next } { n++ }
@@ -225,7 +252,8 @@ case_release() {
 		ok "upload order: pool, indexes, Release, deletions" || bad "upload order: $(tr '\n' '|' <"$work/rsync.log")"
 	diff -r --no-dereference "$work/st-a/public" "$work/t-a" 2>&1 | grep -v -e '^Only in .*by-hash' >/dev/null &&
 		bad "target differs from the checked tree" || ok "target equals the checked tree"
-	expect "second upload of the same tree passes the guard" pass "main already names" "yes" rel a a upload
+	expect "second upload of the same tree passes the guard" pass "still in the tree" "yes" rel a a upload
+	expect "second upload: main already there" pass "main on origin already names $dev" "yes" rel a a upload
 	printf '\nPackage: ghost\nVersion: 1\nArchitecture: arm64\n' >>"$work/t-a/dists/$suite/main/binary-arm64/Packages"
 	expect "target publishing what the tree lacks: refused" fail "lacks what" "yes" rel a a upload
 	grep -q ghost "$work/t-a/dists/$suite/main/binary-arm64/Packages" && ok "target untouched after refusal" || bad "target changed after refusal"

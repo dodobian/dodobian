@@ -44,16 +44,19 @@ Renewing the subkey or replacing it needs the primary key back from the password
 ## A release
 
 ```sh
-apt/release.sh fetch      # packages of the green CI run for origin/main
+apt/release.sh fetch      # packages of the green CI run of the commit dev points at
 apt/release.sh build      # aptly: add what is new, snapshot, publish unsigned
 apt/release.sh sign       # InRelease and Release.gpg, with the subkey
 apt/release.sh check      # a clean container installs from the signed tree with our key only
-apt/release.sh upload     # rsync to the server: files, indexes, Release, then deletions
+apt/release.sh upload     # rsync to the server: files, indexes, Release, deletions; then move main
 ```
 
-- `fetch` takes only a push, schedule or manual run of this repository: by default the green run of
-  the commit `origin/main` points at; a run named by hand may build an older commit of main, never one
-  outside its history. A pull request from a fork never qualifies, whatever its branch is called.
+- `fetch` takes only a push or manual run of `dev` in this repository: by default the green run of
+  the commit `dev` points at; a run named by hand may build an older commit of `dev`, never one outside
+  its history, or be a scheduled rebuild, which GitHub runs on `main` (the released commit, rebuilt
+  against a new Debian revision). `main` must be in the commit's history: a release moves `main`
+  forward only. A pull request from a fork never qualifies, whatever its branch is called. A new fetch
+  voids the last check.
 - `build` adds only what the archive does not have yet: a version already published is never
   replaced, a change ships as a new version. A keyring package must carry exactly the archive key.
 - `check` serves the tree as `apt.dodobian.org` over local http in a clean `debian:forky`, so the real
@@ -61,7 +64,10 @@ apt/release.sh upload     # rsync to the server: files, indexes, Release, then d
   install, every installed package of ours comes from the archive, the pin beats a higher Debian
   version with and without `APT::Default-Release`, and removing the keyring leaves apt clean.
 - `upload` refuses a tree that is not the one `check` passed, or one that lacks anything the target
-  publishes now (it asks the target first and refuses when it cannot), and asks before it sends.
+  publishes now (it asks the target first and refuses when it cannot), a commit that is no longer on
+  `dev` or that `main` has moved past or aside since, and asks before it sends. After the upload it
+  moves `main` to the commit the tree was built from, with a plain push (fast-forward or nothing); a
+  cut-off upload or a refused push says so and how to finish.
 
 aptly runs in the same pinned `debian:forky` image as `packages/build.sh`. Its database and snapshots
 are the archive's state and live outside the repository, in `~/.local/share/dodobian/aptly`, on the
