@@ -4,3 +4,4 @@ greetd/dodobian.toml      etc/greetd/
 zram/dodobian.conf        usr/lib/systemd/zram-generator.conf.d/
 systemd/greetd.service.d/dodobian.conf usr/lib/systemd/system/greetd.service.d/
 grub/dodobian.cfg         etc/default/grub.d/
+firefox/dodobian.js       etc/firefox-esr/

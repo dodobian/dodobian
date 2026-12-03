@@ -12,6 +12,7 @@
 #   - GRUB keeps Debian's name, so grub-install keeps EFI/debian as its boot loader id, and a
 #     GRUB_DISTRIBUTOR the administrator set stays;
 #   - greetd starts with our config, whose greeter and session commands exist, and logs no one in;
+#   - Firefox ESR opens in compact density by default, and a user's own density wins;
 #   - zram-generator reads our config (half of the RAM), and a file of the same name in /etc
 #     replaces it;
 #   - an upgrade leaves dpkg's vendor as the administrator set it;
@@ -106,6 +107,29 @@ for word in $cmd; do
 	esac
 done
 if grep -q '^\[initial_session\]' /etc/greetd/dodobian.toml; then fail "the package logs a user in"; fi
+
+echo "firefox"
+# Debian's Firefox ESR, started headless with a new profile, shows its window in compact density
+# (the attribute Firefox sets when it applies it: a new ESR that drops compact fails here), and a
+# profile whose user chose the normal density keeps it. Asked over Marionette (firefox-density.py).
+apt-get install -y -qq --no-install-recommends firefox-esr python3 >/dev/null
+density() { # PORT [USER.JS LINE]
+	p=$(mktemp -d "$tmp/profile.XXXXXX")
+	[ -z "${2:-}" ] || echo "$2" > "$p/user.js"
+	firefox-esr --headless --marionette --remote-allow-system-access -profile "$p" about:blank \
+		> "$p.log" 2>&1 &
+	rc=0; timeout 120 python3 -I /pkg/firefox-density.py "$1" > "$tmp/density" 2>&1 || rc=$?
+	wait
+	[ "$rc" = 0 ] || { cat "$tmp/density" "$p.log" >&2; fail "could not ask Firefox for its density"; }
+	cat "$tmp/density"
+}
+echo "  $(firefox-esr --version)"
+got=$(density 2828)
+[ "$got" = "uidensity=compact browser.uidensity=1 browser.compactmode.show=true" ] ||
+	fail "a new Firefox profile is not compact: $got"
+got=$(density 2828 'user_pref("browser.uidensity", 0);')
+[ "$got" = "uidensity=None browser.uidensity=0 browser.compactmode.show=true" ] ||
+	fail "the user's own density does not win: $got"
 
 echo "zram"
 gen=/usr/lib/systemd/system-generators/zram-generator
