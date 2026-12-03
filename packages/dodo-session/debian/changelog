@@ -1,3 +1,17 @@
+dodo-session (0.12.0) unstable; urgency=medium
+
+  * The main monitor changes by itself, as on a Mac: the top panel
+    (Applications, Places, tray, clock) is placed on "Primary" instead of the
+    main monitor's name, so xfce4-panel moves it to the monitor left when the
+    main one is unplugged and back when it returns. The bottom panels stay
+    one per monitor, by name.
+  * Depend on xfce4-panel 4.20.8-1+dodobian3 ("Add to Panel" puts the item on
+    the main monitor's bottom panel without asking) and xfdesktop4
+    4.20.2-2+dodobian3 (desktop icons go back to their monitor when it
+    returns).
+
+ -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Thu, 03 Dec 2026 22:10:00 +0400
+
 dodo-session (0.11.2) unstable; urgency=medium
 
   * Programs that draw their own title bar, Firefox among them, show

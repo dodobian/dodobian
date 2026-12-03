@@ -105,10 +105,16 @@ xmllint --noout "$x"
 grep -q 'name="single-workspace-mode" type="bool" value="true"' "$x"  # desktops come and go
 p="$s/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml"
 xmllint --noout "$p"
-[ "$(grep -c 'name="output-name" type="string" value="HEADLESS-1"' "$p")" = 2 ]
+[ "$(grep -c 'name="output-name" type="string" value="HEADLESS-1"' "$p")" = 1 ]
 [ "$(grep -c 'name="output-name" type="string" value="HEADLESS-2"' "$p")" = 1 ]
-first=$(xmllint --xpath 'string(/channel/property[@name="panels"]/value[1]/@value)' "$p")
-[ "$(xmllint --xpath "string(/channel/property[@name=\"panels\"]/property[@name=\"panel-$first\"]/property[@name=\"output-name\"]/@value)" "$p")" = HEADLESS-1 ] \
+# The top panel follows the main monitor, whichever it is at the moment; the bottom ones stay by name
+[ "$(grep -c 'name="output-name" type="string" value="Primary"' "$p")" = 1 ] \
+	|| { echo "the top panel is not on the primary monitor, whichever it is"; exit 1; }
+panel_output() {
+	n=$(xmllint --xpath "string(/channel/property[@name=\"panels\"]/value[$1]/@value)" "$p")
+	xmllint --xpath "string(/channel/property[@name=\"panels\"]/property[@name=\"panel-$n\"]/property[@name=\"output-name\"]/@value)" "$p"
+}
+[ "$(panel_output 1)" = Primary ] && [ "$(panel_output 2)" = HEADLESS-1 ] \
 	|| { echo "the primary's panels are not first"; exit 1; }
 [ "$(grep -c 'type="string" value="pulseaudio"' "$p")" = 1 ] || { echo "not one sound plugin"; exit 1; }
 [ "$(grep -c 'type="string" value="clock"' "$p")" = 2 ] || { echo "not one clock per output"; exit 1; }
