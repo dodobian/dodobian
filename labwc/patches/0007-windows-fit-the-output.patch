@@ -12,24 +12,31 @@ Description: A window taken to a smaller output fits it, and gets its size back
  title bar inside. last_placement is not touched, so when the output
  returns the window gets its place and its size back, as before.
  .
- Dragged and dropped on another output, the one under the pointer (a large
- window can still lie mostly on the output it left), or sent there by
- MoveToOutput: the window gets the size it had on that output before,
- else it is fitted to it when it is larger. Each window remembers the size
- it had on the last four outputs it left, so a window made smaller by hand
- on a small monitor is that size there again, and its large size comes
- back on the large one. The size changes when the window is dropped, not while it is
- dragged. A window that snapped to an edge or a region is left alone.
+ Taken to another output by a drag, or by MoveToOutput: the window gets
+ the size the user gave it on that output before, else it is fitted to it
+ when it is larger. Each window remembers its size on the last four
+ outputs it left, and whether that size was the user's or only fitted: a
+ fitted size never makes a window larger, so a window made smaller by hand
+ stays that small, while the user's own large size comes back on the large
+ output. A drag takes the window to another output when the pointer or the
+ window's middle is on another output than when it started (a nudge of a
+ window lying across two outputs changes neither); the output under the
+ pointer is the one it goes to. The size changes when the window is
+ dropped, not while it is dragged; when it does not change, the window
+ stays where it was dropped, on the output its middle is on. MoveToOutput
+ places the window for its new size. Windows that snapped, that keep their
+ position by rule (fixedPosition) and panels are left alone.
  .
- Known limits: sizes are remembered by output name, not by monitor; a
- window dropped across two outputs that fits the target keeps the place
- it was dropped at.
+ Known limits: sizes are remembered by output name, not by monitor; an
+ output that comes back with a smaller mode, or a maximized window
+ evacuated with its large natural geometry, is not fitted; a resize from
+ the keyboard leaves a fitted size counted as fitted.
 Author: The Dodobian authors
 Origin: vendor, https://github.com/dodobian/dodobian/tree/main/labwc
 Forwarded: no
 ---
 diff --git a/include/view.h b/include/view.h
-index 8810df8..0c62dfc 100644
+index 8810df8..f5c8829 100644
 --- a/include/view.h
 +++ b/include/view.h
 @@ -28,6 +28,9 @@
@@ -42,7 +49,7 @@ index 8810df8..0c62dfc 100644
  /*
   * In labwc, a view is a container for surfaces which can be moved around by
   * the user. In practice this means XDG toplevel and XWayland windows.
-@@ -241,6 +244,16 @@ struct view {
+@@ -241,6 +244,20 @@ struct view {
  	} last_placement;
  	/* Set temporarily when moving view due to layout change */
  	bool adjusting_for_layout_change;
@@ -55,26 +62,32 @@ index 8810df8..0c62dfc 100644
 +		char *output_name;
 +		int width;
 +		int height;
++		/* fitted by us, not given by the user: never makes the view larger */
++		bool fitted;
 +	} output_sizes[VIEW_OUTPUT_SIZES];
++	/* The current size was fitted to an output, not given by the user */
++	bool size_fitted;
 
  	/* used by xdg-shell views */
  	uint32_t pending_configure_serial;
-@@ -583,6 +596,13 @@ void view_toggle_fullscreen(struct view *view);
+@@ -583,6 +600,15 @@ void view_toggle_fullscreen(struct view *view);
  void view_save_last_placement(struct view *view);
  /* Restores and adjusts the view's position from the view->last_placement */
  void view_adjust_for_layout_change(struct view *view);
 +/* Remembers the size of a floating view on its current output */
 +void view_remember_output_size(struct view *view);
 +/*
-+ * After the user took a floating view to another output: give it the size
-+ * it had there, or fit it into the usable area when it is larger.
++ * After the user took a floating view to OUTPUT: give it the size the user
++ * gave it there, or fit it into the usable area when it is larger, and when
++ * its size changes, move it inside OUTPUT and make that its output. Returns
++ * whether it changed.
 + */
-+void view_apply_output_size(struct view *view);
++bool view_apply_output_size(struct view *view, struct output *output);
 
  void view_move_to_edge(struct view *view, enum lab_edge direction, bool snap_to_windows);
  void view_grow_to_edge(struct view *view, enum lab_edge direction);
 diff --git a/src/interactive.c b/src/interactive.c
-index dcea0c0..6987a93 100644
+index dcea0c0..2c630e0 100644
 --- a/src/interactive.c
 +++ b/src/interactive.c
 @@ -1,6 +1,8 @@
@@ -86,76 +99,104 @@ index dcea0c0..6987a93 100644
  #include "config/rcxml.h"
  #include "edges.h"
  #include "input/keyboard.h"
-@@ -11,6 +13,9 @@
+@@ -11,6 +13,13 @@
  #include "view.h"
  #include "window-rules.h"
 
-+/* Name of the output an interactive move started on */
++/*
++ * Names of the output under the pointer and of the view's own output (the
++ * one its middle is on) when an interactive move started
++ */
 +static char *move_start_output;
++static char *move_start_view_output;
 +
  /*
   *   pos_old  pos_cursor
   *      v         v
-@@ -117,6 +122,13 @@ interactive_begin(struct view *view, enum input_mode mode, enum lab_edge edges)
+@@ -117,6 +126,20 @@ interactive_begin(struct view *view, enum input_mode mode, enum lab_edge edges)
  		/* Store natural geometry at start of move */
  		view_store_natural_geometry(view);
 
-+		/* The output the view leaves, and its size there */
++		/*
++		 * The output under the pointer when the move starts (a view
++		 * across two outputs is grabbed on either), and the view's
++		 * size on its own output
++		 */
 +		zfree(move_start_output);
-+		if (output_is_usable(view->output)) {
-+			move_start_output = xstrdup(view->output->wlr_output->name);
++		zfree(move_start_view_output);
++		struct output *start = output_nearest_to_cursor();
++		if (output_is_usable(start) && output_is_usable(view->output)) {
++			move_start_output = xstrdup(start->wlr_output->name);
++			move_start_view_output = xstrdup(view->output->wlr_output->name);
 +		}
 +		view_remember_output_size(view);
 +
  		/* Prevent region snapping when just moving via A-Left mousebind */
  		seat->region_prevent_snap = keyboard_get_all_modifiers(seat);
 
-@@ -329,6 +341,20 @@ interactive_finish(struct view *view)
+@@ -329,6 +352,27 @@ interactive_finish(struct view *view)
  		if (!snap_to_region(view)) {
  			snap_to_edge(view);
  		}
 +		/*
-+		 * Dropped on another output, the one under the pointer (a
-+		 * large view may still lie mostly on the output it left): the
-+		 * view goes there and gets the size it had there, or is
-+		 * fitted to it. A view that snapped is left alone.
++		 * Taken to another output: the pointer or the view's middle is
++		 * on another output than when the move started (a nudge of a
++		 * view across two outputs changes neither). The view gets the
++		 * size the user gave it on the output under the pointer (a
++		 * large view may still lie mostly on the one it left), or is
++		 * fitted to it, and goes inside it. A view that snapped, or
++		 * keeps its size, is left alone.
 +		 */
 +		struct output *target = output_nearest_to_cursor();
-+		if (move_start_output && view_is_floating(view)
-+				&& output_is_usable(target)
-+				&& !str_equal(move_start_output,
-+					target->wlr_output->name)) {
-+			view_set_output(view, target);
-+			view_apply_output_size(view);
++		if (move_start_output && output_is_usable(target)
++				&& output_is_usable(view->output)
++				&& (!str_equal(move_start_output,
++						target->wlr_output->name)
++					|| !str_equal(move_start_view_output,
++						view->output->wlr_output->name))) {
++			view_apply_output_size(view, target);
 +		}
++	} else if (server.input_mode == LAB_INPUT_STATE_RESIZE) {
++		/* A size the user gives is the user's, not a fitted one */
++		view->size_fitted = false;
  	}
 
  	interactive_cancel(view);
-@@ -349,6 +375,7 @@ interactive_cancel(struct view *view)
+@@ -349,6 +393,8 @@ interactive_cancel(struct view *view)
  	}
 
  	server.grabbed_view = NULL;
 +	zfree(move_start_output);
++	zfree(move_start_view_output);
 
  	/*
  	 * It's possible that grabbed_view was set but interactive_begin()
 diff --git a/src/view.c b/src/view.c
-index 7a8b3c0..ace22d8 100644
+index 7a8b3c0..1dff128 100644
 --- a/src/view.c
 +++ b/src/view.c
-@@ -1759,6 +1759,129 @@ clear_last_placement(struct view *view)
+@@ -1759,6 +1759,161 @@ clear_last_placement(struct view *view)
  	view->last_placement.layout_geo = (struct wlr_box){0};
  }
 
++/* Windows that keep their place by rule, and panels (struts), are never fitted */
++static bool
++view_keeps_its_place(struct view *view)
++{
++	return window_rules_get_property(view, "fixedPosition") == LAB_PROP_TRUE
++		|| view_has_strut_partial(view);
++}
++
 +/*
-+ * Move a geometry of the view so that it lies inside the usable area of the
-+ * view's output, title bar first: when it is too large for the area, its left
-+ * and top edges stay inside and the rest goes past the right and bottom.
++ * Move a geometry of the view so that it lies inside the usable area of
++ * OUTPUT, title bar first: when it is too large for the area, its left and
++ * top edges stay inside and the rest goes past the right and bottom.
 + */
 +static void
-+keep_geometry_inside_output(struct view *view, struct wlr_box *geo)
++keep_geometry_inside_output(struct view *view, struct output *output,
++		struct wlr_box *geo)
 +{
-+	struct wlr_box usable = output_usable_area_in_layout_coords(view->output);
++	struct wlr_box usable = output_usable_area_in_layout_coords(output);
 +	struct border margin = ssd_get_margin(view->ssd);
 +
 +	geo->x = MAX(usable.x + margin.left,
@@ -165,14 +206,14 @@ index 7a8b3c0..ace22d8 100644
 +}
 +
 +/*
-+ * Shrink a geometry of the view that is larger than the usable area of the
-+ * view's output to fit it, never below the size the client accepts, and move
-+ * it inside. Returns false, and leaves it alone, when it fits already.
++ * Shrink the size of a geometry of the view that is larger than the usable
++ * area of OUTPUT to fit it, never below the size the client accepts. Returns
++ * false, and leaves it alone, when it fits already. The place is not touched.
 + */
 +static bool
-+fit_geometry_to_output(struct view *view, struct wlr_box *geo)
++fit_size_to_output(struct view *view, struct output *output, struct wlr_box *geo)
 +{
-+	struct wlr_box usable = output_usable_area_in_layout_coords(view->output);
++	struct wlr_box usable = output_usable_area_in_layout_coords(output);
 +	struct border margin = ssd_get_margin(view->ssd);
 +	int available_width = usable.width - margin.left - margin.right;
 +	int available_height = usable.height - margin.top - margin.bottom;
@@ -189,7 +230,6 @@ index 7a8b3c0..ace22d8 100644
 +	view_adjust_size(view, &width, &height);
 +	geo->width = width;
 +	geo->height = height;
-+	keep_geometry_inside_output(view, geo);
 +	return true;
 +}
 +
@@ -206,7 +246,8 @@ index 7a8b3c0..ace22d8 100644
 +}
 +
 +static void
-+remember_size(struct view *view, const char *name, int width, int height)
++remember_size(struct view *view, const char *name, int width, int height,
++		bool fitted)
 +{
 +	struct view_output_size *sizes = view->output_sizes;
 +
@@ -222,6 +263,7 @@ index 7a8b3c0..ace22d8 100644
 +	}
 +	entry.width = width;
 +	entry.height = height;
++	entry.fitted = fitted;
 +
 +	/* Most recent first */
 +	memmove(&sizes[1], &sizes[0], i * sizeof(*sizes));
@@ -237,29 +279,51 @@ index 7a8b3c0..ace22d8 100644
 +		return;
 +	}
 +	remember_size(view, view->output->wlr_output->name,
-+		view->pending.width, view->pending.height);
++		view->pending.width, view->pending.height, view->size_fitted);
 +}
 +
-+void
-+view_apply_output_size(struct view *view)
++/*
++ * The size the view takes on OUTPUT, in GEO (its place is not touched): the
++ * size the user gave it there, else its own, fitted to the output when larger.
++ * A size remembered there that was only fitted never makes the view larger.
++ * Returns whether the new size is a fitted one.
++ */
++static bool
++size_on_output(struct view *view, struct output *output, struct wlr_box *geo)
++{
++	bool fitted = view->size_fitted;
++	struct view_output_size *remembered =
++		find_output_size(view, output->wlr_output->name);
++	if (remembered && !remembered->fitted) {
++		geo->width = remembered->width;
++		geo->height = remembered->height;
++		fitted = false;
++	}
++	if (fit_size_to_output(view, output, geo)) {
++		fitted = true;
++	}
++	return fitted;
++}
++
++bool
++view_apply_output_size(struct view *view, struct output *output)
 +{
 +	assert(view);
-+	if (!view_is_floating(view) || !output_is_usable(view->output)
-+			|| wlr_box_empty(&view->pending)) {
-+		return;
++	if (!view_is_floating(view) || !output_is_usable(output)
++			|| view_keeps_its_place(view) || wlr_box_empty(&view->pending)) {
++		return false;
 +	}
 +	struct wlr_box geo = view->pending;
-+	struct view_output_size *remembered =
-+		find_output_size(view, view->output->wlr_output->name);
-+	if (remembered) {
-+		geo.width = remembered->width;
-+		geo.height = remembered->height;
-+		keep_geometry_inside_output(view, &geo);
++	bool fitted = size_on_output(view, output, &geo);
++	if (geo.width == view->pending.width && geo.height == view->pending.height) {
++		/* Same size: its place, and so its output, stay as dropped */
++		return false;
 +	}
-+	fit_geometry_to_output(view, &geo);
-+	if (!wlr_box_equal(&geo, &view->pending)) {
-+		view_move_resize(view, geo);
-+	}
++	keep_geometry_inside_output(view, output, &geo);
++	view_set_output(view, output);
++	view->size_fitted = fitted;
++	view_move_resize(view, geo);
++	return true;
 +}
 +
 +static void
@@ -273,7 +337,19 @@ index 7a8b3c0..ace22d8 100644
  void
  view_adjust_for_layout_change(struct view *view)
  {
-@@ -1791,6 +1914,27 @@ view_adjust_for_layout_change(struct view *view)
+@@ -1782,6 +1937,11 @@ view_adjust_for_layout_change(struct view *view)
+ 		new_geo.x += output->scene_output->x;
+ 		new_geo.y += output->scene_output->y;
+ 		view->output = output;
++		/* Back on it: the size the view had there, not a fitted one */
++		if (new_geo.width != view->pending.width
++				|| new_geo.height != view->pending.height) {
++			view->size_fitted = false;
++		}
+ 	} else {
+ 		/*
+ 		 * Otherwise, evacuate the view to another output. Use the last
+@@ -1791,6 +1951,36 @@ view_adjust_for_layout_change(struct view *view)
  		 */
  		view_discover_output(view, &view->last_placement.layout_geo);
  		new_geo = view->last_placement.layout_geo;
@@ -284,24 +360,33 @@ index 7a8b3c0..ace22d8 100644
 +		 * left. last_placement is not touched, so the view gets its
 +		 * place and size back when that output returns.
 +		 */
-+		if (view_is_floating(view) && output_is_usable(view->output)) {
-+			/* Its size there, for a drag back after a move here */
-+			if (view->last_placement.output_name) {
++		if (view_is_floating(view) && output_is_usable(view->output)
++				&& !view_keeps_its_place(view)) {
++			struct wlr_box *was = &view->last_placement.relative_geo;
++			/*
++			 * Its size there, for a drag back after a move here:
++			 * once, while the view still has it (this runs again on
++			 * every change of the layout)
++			 */
++			if (view->last_placement.output_name
++					&& view->pending.width == was->width
++					&& view->pending.height == was->height) {
 +				remember_size(view, view->last_placement.output_name,
-+					view->last_placement.relative_geo.width,
-+					view->last_placement.relative_geo.height);
++					was->width, was->height, view->size_fitted);
 +			}
-+			struct wlr_box fitted = view->last_placement.relative_geo;
++			struct wlr_box fitted = *was;
 +			fitted.x += view->output->scene_output->x;
 +			fitted.y += view->output->scene_output->y;
-+			if (fit_geometry_to_output(view, &fitted)) {
++			if (fit_size_to_output(view, view->output, &fitted)) {
++				keep_geometry_inside_output(view, view->output, &fitted);
 +				new_geo = fitted;
++				view->size_fitted = true;
 +			}
 +		}
  	}
 
  	if (!view_is_floating(view)) {
-@@ -2138,6 +2282,10 @@ view_move_to_output(struct view *view, struct output *output)
+@@ -2138,13 +2328,24 @@ view_move_to_output(struct view *view, struct output *output)
  {
  	assert(view);
 
@@ -312,17 +397,25 @@ index 7a8b3c0..ace22d8 100644
  	view_set_output(view, output);
  	if (view_is_floating(view)) {
  		struct wlr_box output_area = output_usable_area_in_layout_coords(output);
-@@ -2145,6 +2293,9 @@ view_move_to_output(struct view *view, struct output *output)
- 		view->pending.y = output_area.y;
- 		view_place_by_policy(view,
- 				/* allow_cursor */ false, rc.placement_policy);
-+		if (other_output) {
-+			view_apply_output_size(view);
+-		view->pending.x = output_area.x;
+-		view->pending.y = output_area.y;
+-		view_place_by_policy(view,
+-				/* allow_cursor */ false, rc.placement_policy);
++		struct wlr_box geo = view->pending;
++		geo.x = output_area.x;
++		geo.y = output_area.y;
++		/* The size it takes there first, so that it is placed for it */
++		if (other_output && output_is_usable(output)
++				&& !view_keeps_its_place(view)) {
++			view->size_fitted = size_on_output(view, output, &geo);
 +		}
++		view_compute_position_by_policy(view, &geo,
++			/* allow_cursor */ false, rc.placement_policy);
++		view_move_resize(view, geo);
  	} else if (view->fullscreen) {
  		view_apply_fullscreen_geometry(view);
  	} else if (view->maximized != VIEW_AXIS_NONE) {
-@@ -2553,6 +2704,7 @@ view_destroy(struct view *view)
+@@ -2553,6 +2754,7 @@ view_destroy(struct view *view)
  	undecorate(view);
 
  	clear_last_placement(view);

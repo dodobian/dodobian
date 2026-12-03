@@ -4,7 +4,7 @@
 # sized-window.py APP_ID WIDTH HEIGHT [MIN_WIDTH MIN_HEIGHT] : a window of one colour that asks
 # for server-side decorations, takes the size the compositor configures (never below its
 # minimum, as a real client does) and writes "WIDTH HEIGHT" to $RUN/APP_ID.size after every
-# change, and the last size the compositor asked for to $RUN/APP_ID.asked. Used by
+# change, and the least width and height the compositor ever asked for to $RUN/APP_ID.asked. Used by
 # packages/labwc/outputs.sh.
 import os
 import sys
@@ -65,11 +65,17 @@ def write(path, w, h):
     os.replace(path + ".tmp", path)
 
 
+asked = [0, 0]
+
+
 def on_toplevel_configure(_toplevel, w, h, _states):
     pending[0], pending[1] = w, h
-    # What the compositor asked for, before the client holds to its minimum (APP_ID.asked)
+    # The least the compositor ever asked for, before the client holds to its minimum
+    # (APP_ID.asked): one request below the minimum is enough to show
     if w and h:
-        write(os.path.join(os.environ["RUN"], app_id + ".asked"), w, h)
+        asked[0] = min(asked[0], w) if asked[0] else w
+        asked[1] = min(asked[1], h) if asked[1] else h
+        write(os.path.join(os.environ["RUN"], app_id + ".asked"), asked[0], asked[1])
 
 
 def on_surface_configure(xs, serial):

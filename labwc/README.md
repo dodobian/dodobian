@@ -52,12 +52,14 @@ Thumbnails are snapshots taken when it opens, as for the slide.
 
 **Windows fit the output (0007).** Always on. An output switched off: a floating window larger than
 the usable area of the output it lands on is shrunk to fit (never below the client's minimum), and
-gets its place and size back when the output returns. Dropped on another output (the one under the
-pointer) or sent there by `MoveToOutput`: it takes the size it had there before, else it is fitted
-when larger; each window remembers its size on the last four outputs, so a window made smaller by
-hand on a small monitor is that size there again and its large size comes back on the large one.
-The size changes on the drop, not during the drag; snapped windows are left alone. Sizes are kept
-by output name, so a monitor on another connector starts afresh.
+gets its place and size back when the output returns. Taken to another output by a drag (the
+pointer or the window's middle ends on another output; a nudge of a window across two outputs is
+not a move to the other) or by `MoveToOutput`: it takes the size the user gave it there before,
+else it is fitted when larger. Each window remembers its size on the last four outputs and whether
+that size was the user's or only fitted; a fitted size never makes a window larger, so a window
+made smaller by hand stays small and its own large size comes back on the large output. The size
+changes on the drop, not during the drag; snapped windows, `fixedPosition` windows and panels are
+left alone. Sizes are kept by output name, so a monitor on another connector starts afresh.
 
 **GLES2 is required.** The SceneFX renderer is GLES2 only: a patched Labwc does not start with the
 pixman renderer. Software GLES2 (Mesa llvmpipe) works, which is how `packages/labwc/test.sh`
