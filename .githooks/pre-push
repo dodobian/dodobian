@@ -5,71 +5,154 @@
 # Builds and tests, before a push, every package the pushed commits change. The commit hooks are
 # quick (text, secrets, shellcheck); a package's own test runs only in packages/build.sh, and in CI
 # after the push. Enabled per clone with the other hooks: git config core.hooksPath .githooks
-#   - which packages: tools/changed-packages.sh over the files the pushed commits change: against
-#     the remote's commit when the branch is there, else every commit no remote has yet;
-#   - packages/build.sh builds each one from the working tree, so the tree must be the pushed
-#     commit: HEAD is what is pushed, and nothing uncommitted touches those packages;
-#   - each package's log goes to build/prepush/<package>.log; a failed one refuses the push.
-# Deleting a branch and pushing tags build nothing. Needs docker; a push that changes no package
-# needs nothing. `git push --no-verify` skips it, and is not to be used.
+#   - which packages: tools/changed-packages.sh over the files the pushed commits change (both names
+#     of a rename, merges by their first parent): against the remote's commit when the branch is
+#     there, else every commit this remote has not got yet; then every package whose test-with
+#     installs one of them, since its test runs against them;
+#   - the packages a test-with names are built first, in that order, and again when the build in
+#     build/<package>/ is not of the sources at HEAD: build.sh would install whatever .deb it finds;
+#   - packages/build.sh builds from the working tree, so a push that has something to build must
+#     be HEAD, with nothing uncommitted in what those builds read;
+#   - a package built and tested at the same sources (its own and its test-with's) is not built
+#     again: a push that failed after a green build (a dropped connection) does not start over.
+# Logs go to build/prepush/<package>.log. Deleting a branch and pushing tags build nothing; a push
+# that changes no package needs nothing, not even docker. Exit 1 refused, 2 could not check.
+# `git push --no-verify` skips it, and is not to be used.
 set -eu
 export LC_ALL=C
 cd "$(git rev-parse --show-toplevel)"
 # Named through variables so tools/test-hooks.sh can stand them in.
 docker=${DODOBIAN_DOCKER:-docker}
 build=${DODOBIAN_BUILD:-packages/build.sh}
+remote=${1:-}
 zero=0000000000000000000000000000000000000000
 refuse() { echo "pre-push: $*" >&2; echo "pre-push: push refused" >&2; exit 1; }
+cannot() { echo "pre-push: $*" >&2; echo "pre-push: push refused: nothing was built or tested" >&2; exit 2; }
 
-head=$(git rev-parse HEAD) || refuse "cannot read HEAD: nothing was checked"
-files=$(mktemp "${TMPDIR:-/tmp}/pre-push.XXXXXX")
-trap 'rm -f "$files"' EXIT
+head=$(git rev-parse HEAD) || cannot "cannot read HEAD"
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/pre-push.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
 trap 'exit 130' INT TERM HUP
 
-pushed=
+: >"$tmp/pkgs"
 while read -r lref lsha rref rsha; do
 	case $lsha in "$zero" | *[!0-9a-f]*) continue ;; esac # a deleted branch
 	case $rref in refs/heads/*) ;; *) continue ;; esac    # tags and other refs
-	[ "$lsha" = "$head" ] || refuse "$lref ($lsha) is not HEAD ($head): packages are built from the
-working tree, so check out what you push"
-	pushed=1
 	if [ "$rsha" != "$zero" ] && git cat-file -e "$rsha^{commit}" 2>/dev/null; then
-		git diff --name-only "$rsha" "$lsha" >>"$files" || refuse "cannot list the changes to $rref"
+		git -c core.quotePath=false diff --no-renames --name-only "$rsha" "$lsha" >"$tmp/files" ||
+			cannot "cannot list the changes to $rref"
 	else
-		git log --name-only --format= "$lsha" --not --remotes >>"$files" || refuse "cannot list the commits of $lref"
+		git -c core.quotePath=false log --no-renames --diff-merges=first-parent --name-only --format= \
+			"$lsha" --not --remotes="$remote" >"$tmp/files" || cannot "cannot list the commits of $lref"
 	fi
+	grep -v '^$' "$tmp/files" | sort -u >"$tmp/paths" || true
+	tools/changed-packages.sh "$lsha" <"$tmp/paths" >"$tmp/one" ||
+		cannot "cannot tell which packages $lref changes"
+	[ -s "$tmp/one" ] || continue # this ref builds nothing
+	[ "$lsha" = "$head" ] || refuse "$lref ($lsha) is not HEAD ($head) and changes packages: they are
+built from the working tree, so check out what you push"
+	cat "$tmp/one" >>"$tmp/pkgs"
 done
-[ -n "$pushed" ] || exit 0
+changed=$(sort -u "$tmp/pkgs")
+[ -n "$changed" ] || exit 0
 
-pkgs=$(sort -u "$files" | grep -v '^$' | tools/changed-packages.sh "$head") ||
-	refuse "could not tell which packages the push changes: nothing was built"
-[ -n "$pkgs" ] || exit 0
+# test-with of a package at HEAD: the packages its test installs.
+sibs() {
+	git cat-file -e "HEAD:packages/$1/test-with" 2>/dev/null || return 0
+	git show "HEAD:packages/$1/test-with" | grep -v -e '^#' -e '^$' || true
+}
+packages=$(git ls-tree -d --name-only HEAD packages/ | sed -n 's#^packages/##p') ||
+	cannot "cannot list packages/ at HEAD"
+in_list() { printf '%s\n' "$2" | grep -qxF -- "$1"; }
+
+# Add every package whose test installs one already in the set, until nothing more comes.
+set_=$changed
+grew=1
+while [ -n "$grew" ]; do
+	grew=
+	for q in $packages; do
+		in_list "$q" "$set_" && continue
+		for s in $(sibs "$q"); do
+			if in_list "$s" "$set_"; then set_=$(printf '%s\n%s\n' "$set_" "$q"); grew=1; break; fi
+		done
+	done
+done
+# Build order: the packages a test installs before the package itself (depth first).
+order=
+visit() {
+	in_list "$1" "$order" && return 0
+	for s in $(sibs "$1"); do visit "$s"; done
+	order=$(printf '%s\n%s' "$order" "$1" | sed '/^$/d')
+}
+for p in $(printf '%s\n' "$set_" | sort -u); do visit "$p"; done
 
 if ! command -v "$docker" >/dev/null || ! "$docker" info >/dev/null 2>&1; then
-	refuse "docker is missing or not running: the packages this push changes were NOT built or
-tested ($(echo "$pkgs" | tr '\n' ' '))"
+	cannot "docker is missing or not running, and the push changes packages: $(echo "$changed" | tr '\n' ' ')"
 fi
 
-# The working tree must be the pushed commit where these packages come from.
-paths="packages/build.sh brand labwc/patches"
-for p in $pkgs; do paths="$paths packages/$p"; done
+# Nothing uncommitted in what the builds read: the packages, the builder, the palette and the
+# templates it fills (theme.py --check runs in every build), the brand files a brand.list names,
+# labwc/patches for labwc.
+paths="packages/build.sh brand/palette.json brand/tools"
+for p in $order; do paths="$paths packages/$p"; done
+for p in $(git show HEAD:brand/palette.json 2>/dev/null | grep -o '"packages/[^/"]*/' | sed 's#^"packages/##; s#/$##' | sort -u); do
+	paths="$paths packages/$p"
+done
+for p in $order; do
+	if git cat-file -e "HEAD:packages/$p/brand.list" 2>/dev/null; then
+		list=$(git show "HEAD:packages/$p/brand.list") || cannot "cannot read packages/$p/brand.list"
+		for f in $(printf '%s\n' "$list" | grep -v -e '^#' -e '^$'); do paths="$paths brand/$f"; done
+	fi
+	[ "$p" != labwc ] || paths="$paths labwc/patches"
+done
 # shellcheck disable=SC2086 # a list of paths without spaces, built above
 dirty=$(git status --porcelain --untracked-files=normal -- $paths) ||
-	refuse "cannot read the state of the working tree"
+	cannot "cannot read the state of the working tree"
 [ -z "$dirty" ] || refuse "uncommitted changes in what the push builds:
 $dirty"
 
+# The sources a build of p reads, at HEAD, as one hash: the package, the builder, the palette and
+# its tools, brand/ for a brand.list, the patches for labwc.
+tree() { git rev-parse "HEAD:$1" 2>/dev/null || echo "none:$1"; }
+src() {
+	{
+		tree "packages/$1"; tree packages/build.sh; tree brand/palette.json; tree brand/tools
+		if git cat-file -e "HEAD:packages/$1/brand.list" 2>/dev/null; then tree brand; fi
+		if [ "$1" = labwc ]; then tree labwc/patches; fi
+	} | git hash-object --stdin
+}
+# What a green test of p stands for: its sources and those of every package its test installs.
+tested() {
+	{ src "$1"; for s in $(sibs "$1"); do tested "$s"; done; } | git hash-object --stdin
+}
+stamp() { cat "build/$1/$2" 2>/dev/null || true; }
+has_debs() { ls "build/$1"/*.deb >/dev/null 2>&1; }
+
 mkdir -p build/prepush
 failed=
-for p in $pkgs; do
+for p in $order; do
+	want_src=$(src "$p") || cannot "cannot hash the sources of $p"
+	want_ok=$(tested "$p") || cannot "cannot hash the sources $p is tested with"
+	if in_list "$p" "$set_"; then
+		if has_debs "$p" && [ "$(stamp "$p" .prepush-ok)" = "$want_ok" ]; then
+			echo "pre-push: $p ... ok (built and tested at these sources before)" >&2
+			continue
+		fi
+	elif has_debs "$p" && [ "$(stamp "$p" .prepush-src)" = "$want_src" ]; then
+		continue # a package a test installs, already built from these sources
+	fi
 	log=build/prepush/$p.log
 	printf 'pre-push: %s ... ' "$p" >&2
 	if sh "$build" "$p" >"$log" 2>&1; then
+		printf '%s\n' "$want_src" >"build/$p/.prepush-src"
+		printf '%s\n' "$want_ok" >"build/$p/.prepush-ok"
 		echo "ok" >&2
 	else
 		echo "FAILED (log: $log)" >&2
 		tail -n 15 "$log" | sed 's/^/  /' >&2
 		failed="$failed $p"
+		# A package whose test installs this one cannot be tested now: stop here.
+		break
 	fi
 done
-[ -z "$failed" ] || refuse "packages failed to build or test:$failed"
+[ -z "$failed" ] || refuse "a package failed to build or test:$failed"

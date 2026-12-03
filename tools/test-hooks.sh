@@ -92,8 +92,9 @@ for m in "feat: add a file" "fix(apt)!: refuse an empty target" "docs(site.ru): 
 done
 
 echo "== pre-push"
-# A bare remote, a stand-in builder that writes down each package it is asked for and fails on
-# $NEEDLE, and three packages: alpha (with a brand.list and a palette target), labwc, needle.
+# A bare remote, a stand-in builder that writes down each package it is asked for, fails on $NEEDLE
+# and leaves a .deb in build/ as the real one does, and five packages: alpha (a brand.list, a palette
+# target), beta (its test installs alpha), delta (its test installs needle), labwc, needle.
 git init -q --bare "$work/remote.git"
 git remote add origin "$work/remote.git"
 export BUILT="$work/built" NEEDLE='' DODOBIAN_DOCKER=true
@@ -101,57 +102,99 @@ git branch -M main
 # shellcheck disable=SC2016 # the stand-in is text; $1 must stay literal
 put packages/build.sh '#!/bin/sh
 # Test stand-in for the package builder: writes the package down, fails on $NEEDLE.
+rm -rf "build/$1" && mkdir -p "build/$1"
 echo "$1" >>"$BUILT"
-[ "$1" != "$NEEDLE" ]'
+[ "$1" != "$NEEDLE" ] || exit 1
+: >"build/$1/$1_1_all.deb"'
 chmod +x packages/build.sh
 put packages/alpha/debian/control "Source: alpha"
 put packages/alpha/brand.list "svg/a.svg"
+put packages/beta/debian/control "Source: beta"
+put packages/beta/test-with "alpha"
+put packages/delta/debian/control "Source: delta"
+put packages/delta/test-with "needle"
 put packages/labwc/series "labwc"
 put packages/needle/debian/control "Source: needle"
 put brand/palette.json '{"targets": [{"template": "packages/alpha/x.in"}]}'
 put brand/svg/a.svg "<svg/>"
+put .gitignore "build/"
 commit "pre-push: packages set up" pass "chore: add packages"
 
-# <label> <want: pass|fail> <packages built, space-separated> <git push arguments...>
+# <label> <want: pass|fail> <packages built, in order, space-separated> <git push arguments...>
+# commit() resets and cleans the tree after each commit: make uncommitted edits after change().
 push() {
 	label=$1 want=$2 wanted=$3
 	shift 3
 	: >"$BUILT"
 	out=$(git push -q "$@" 2>&1) && rc=0 || rc=$?
-	got=$(sort "$BUILT" | tr '\n' ' ' | sed 's/ $//')
+	got=$(tr '\n' ' ' <"$BUILT" | sed 's/ $//')
 	if { [ "$want" = pass ] && [ "$rc" = 0 ]; } || { [ "$want" = fail ] && [ "$rc" != 0 ]; }; then
 		if [ "$got" = "$wanted" ]; then ok "$label"; else bad "$label: built '$got', not '$wanted'"; fi
 	else bad "$label (exit $rc): $(printf '%s' "$out" | tail -n 2 | tr '\n' ' ')"; fi
 }
 change() { put "$1" "$(date +%s%N)"; commit "change $1" pass "chore: change $1" >/dev/null; }
 
-push "new branch: every package its commits reach" pass "alpha labwc needle" -u origin main
+push "new branch: every package its commits reach, installed ones first" pass "alpha beta needle delta labwc" -u origin main
 change docs/a.md
 push "docs only: nothing built" pass "" origin main
+change packages/beta/x
+push "a package's file: that package; what its test installs is fresh" pass "beta" origin main
 change packages/alpha/x
-push "a package's file: that package" pass "alpha" origin main
+push "a package another test installs: both, in order" pass "alpha beta" origin main
 change labwc/patches/0001.patch
 push "a labwc patch: labwc" pass "labwc" origin main
 put brand/palette.json "{\"targets\": [{\"template\": \"packages/alpha/x.in\"}], \"n\": $(date +%s%N)}"
 commit "change the palette" pass "chore: change the palette" >/dev/null
-push "the palette: the packages it fills" pass "alpha" origin main
+push "the palette: the packages it fills and their dependents" pass "alpha beta" origin main
 change brand/svg/a.svg
-push "a brand file: the packages listing it" pass "alpha" origin main
+push "a brand file: the packages listing it" pass "alpha beta" origin main
+git mv brand/svg/a.svg brand/svg/renamed.svg
+commit "rename a brand file" pass "chore: rename a brand file" >/dev/null
+push "a renamed brand file: the package listing its old name" pass "alpha beta" origin main
+change "packages/alpha/caf$(printf '\303\251')"
+push "a path with a non-ASCII name: its package" pass "alpha beta" origin main
+change packages/beta/y
+rm -f build/alpha/.prepush-src
+push "a stale build of an installed package: rebuilt first" pass "alpha beta" origin main
 change packages/alpha/y
-NEEDLE=alpha push "a package that fails: refused" fail "alpha" origin main
-push "the same push once it builds" pass "alpha" origin main
-change packages/alpha/z
-printf 'edit\n' >>packages/alpha/z
-push "uncommitted changes in a built package: refused" fail "" origin main
-git checkout -q -- packages/alpha/z
+NEEDLE=beta push "a package that fails: refused" fail "alpha beta" origin main
+push "the retry: what passed at these sources is not built again" pass "beta" origin main
+change packages/beta/z
+printf 'edit\n' >>packages/alpha/x
+push "uncommitted changes in a package a test installs: refused" fail "" origin main
+git checkout -q -- packages/alpha/x
+change packages/delta/x
+printf 'edit\n' >>packages/needle/debian/control
+push "uncommitted changes in an installed package outside the palette: refused" fail "" origin main
+git checkout -q -- packages/needle/debian/control
+change labwc/patches/0002.patch
+printf 'draft\n' >brand/draft.txt
+# beta and delta are still unpushed; needle, which delta's test installs, was last built before the
+# palette changed, and every build reads the palette: built again first.
+push "an untracked file the builds do not read: goes through" pass "beta needle delta labwc" origin main
+rm -f brand/draft.txt
 change packages/alpha/w
+change packages/alpha/u
 push "a commit that is not HEAD: refused" fail "" origin HEAD~1:refs/heads/main
-push "HEAD itself" pass "alpha" origin main
+push "HEAD itself" pass "alpha beta" origin main
+git checkout -q -b docs-only
+change docs/c.md
+git checkout -q main
+push "another branch, docs only, not HEAD: goes through" pass "" origin docs-only
 change packages/alpha/v
 DODOBIAN_DOCKER="$work/no-docker" push "no docker, a package changed: refused" fail "" origin main
-push "the same with docker" pass "alpha" origin main
+push "the same with docker" pass "alpha beta" origin main
 change docs/b.md
 DODOBIAN_DOCKER="$work/no-docker" push "no docker, docs only: goes through" pass "" origin main
+# A new branch whose only new commit is a merge, with a conflict resolved inside a package.
+git checkout -q -b left; change packages/needle/k; push "left branch" pass "needle delta" origin left
+git checkout -q main; git checkout -q -b right; change packages/needle/k; push "right branch" pass "needle delta" origin right
+git checkout -q -b merged left
+git merge -q right >/dev/null 2>&1 || true
+put packages/needle/k "resolved"
+commit "merge" pass "chore: merge right into left" >/dev/null
+push "a new branch of one merge: the package it resolves" pass "needle delta" origin merged
+git checkout -q main
 git branch topic
 push "a new branch with nothing new: nothing built" pass "" origin topic
 push "deleting a branch: nothing built" pass "" origin --delete topic
