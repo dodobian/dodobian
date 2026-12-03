@@ -85,52 +85,6 @@ clean() {
 		XFW_PRIMARY_MONITOR XDG_CONFIG_DIRS 2>/dev/null
 	systemctl --user reset-failed 2>/dev/null
 }
-
-# The panels and the desktop icons stop only their own process (KillMode=process), so that a
-# restart keeps the programs started from them. The end of this session closes those programs:
-# SIGTERM, up to 5 s to go, then SIGKILL for what is left, as a stop of the whole group would.
-# Never at the start: another Dodo session of the same user may own them.
-apps_units="dodo-panel.service dodo-xfdesktop.service"
-end_programs() {
-	groups=
-	for u in $apps_units; do
-		g=$(systemctl --user show -P ControlGroup "$u" 2>/dev/null) && [ -n "$g" ] \
-			&& groups="$groups/sys/fs/cgroup$g/cgroup.procs
-"
-	done
-	# shellcheck disable=SC2086 # two unit names
-	systemctl --user kill $apps_units 2>/dev/null
-	i=0
-	while [ $i -lt 10 ] && programs_left; do sleep 0.5; i=$((i + 1)); done
-	if programs_left; then
-		say "programs ignored SIGTERM at the end of the session: killing them"
-		# shellcheck disable=SC2086 # two unit names
-		systemctl --user kill --signal=SIGKILL $apps_units 2>/dev/null
-	fi
-}
-# Is any process left in the control groups listed in $groups, one cgroup.procs a line?
-programs_left() {
-	printf '%s' "$groups" | {
-		while IFS= read -r f; do
-			[ -n "$(head -c 1 "$f" 2>/dev/null)" ] && exit 0
-		done
-		exit 1
-	}
-}
-
-# The end of the session, once: after labwc, or when the session is ended by a signal.
-ended=
-end_session() {
-	[ -z "$ended" ] || return 0
-	ended=1
-	end_programs
-	clean
-	rm -rf "$rt"
-}
-trap 'end_session; exit 129' HUP
-trap 'end_session; exit 130' INT
-trap 'end_session; exit 143' TERM
-
 clean
 
 run_labwc() {
@@ -148,5 +102,6 @@ if [ "$rc" != 0 ] && [ $(($(date +%s) - t0)) -lt 5 ] && [ -z "${WLR_RENDERER_FOR
 	rc=$?
 fi
 say "labwc exited with $rc"
-end_session
+clean
+rm -rf "$rt"
 exit "$rc"

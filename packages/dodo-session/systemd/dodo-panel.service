@@ -8,9 +8,5 @@ After=graphical-session.target
 
 [Service]
 ExecStart=/usr/bin/xfce4-panel
-# A program started from the panels runs in this unit's control group: only the main process
-# goes when it stops or restarts, so a crash or a restart does not take those programs with it;
-# dodo-session kills the rest of the group when the session ends.
-KillMode=process
 Restart=on-failure
 RestartSec=1

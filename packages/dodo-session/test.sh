@@ -15,8 +15,7 @@
 #     bottom panel with the clock at its right edge; the sound plugin, one per panel process,
 #     only on the primary; every plugin a panel lists is defined, and none is left over;
 #   - the session log says labwc exited cleanly, warns that this labwc is not our build, and
-#     ignores the old pinned= key; after labwc, and only then, the session kills what is left in
-#     the panels' and the desktop icons' units before it stops them.
+#     ignores the old pinned= key.
 #   - the Whisker menu settings are in its defaults.rc, show only the buttons we run, and none of
 #     them is in the panel layout, where Whisker would read past them;
 #   - the gschema override compiles, and the GTK theme, icon theme, cursor, labwc theme and menu
@@ -79,14 +78,9 @@ pkill -x gtklock
 labwc --exit
 EOF
 
-# systemctl writes its calls down and fails, as it does here without a user manager.
-mkdir "$run/fakesys"
-printf '#!/bin/sh\necho "$*" >> %s/systemctl.log\nexit 1\n' "$run" > "$run/fakesys/systemctl"
-chmod +x "$run/fakesys/systemctl"
-
 echo "session"
 rc=0
-env -i HOME="$run/home" PATH="$run/fakesys:/usr/bin:/bin" XDG_RUNTIME_DIR="$run/xdg" LANG=C.UTF-8 \
+env -i HOME="$run/home" PATH=/usr/bin:/bin XDG_RUNTIME_DIR="$run/xdg" LANG=C.UTF-8 \
 	WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_RENDERER=pixman WLR_NO_HARDWARE_CURSORS=1 \
 	timeout 60 dodo-session || rc=$?
 log="$run/home/.local/state/dodo-session.log"
@@ -100,15 +94,6 @@ if grep -E '\[ERROR\] \[[^]]*src/(config|menu|action)' "$log" \
 	echo "labwc found errors in the Dodo config"; exit 1
 fi
 [ ! -e "$run/xdg/dodo" ] || { echo "runtime layer left behind"; exit 1; }
-# The panels and the desktop icons stop only their own process: the session's end, and only the
-# end (another session may own them at the start), kills the programs started from them, before it
-# stops the units.
-log_line() { grep -n -x -- "$1" "$run/systemctl.log" | cut -d: -f1; }
-k=$(log_line "--user kill dodo-panel.service dodo-xfdesktop.service")
-st=$(log_line "--user start dodo-session.target")
-t=$(log_line "--user stop dodo-session.target graphical-session.target graphical-session-pre.target" | tail -n 1)
-[ "$(printf '%s\n' "$k" | grep -c .)" = 1 ] && [ "$(printf '%s\n' "$st" | grep -c .)" = 1 ] && [ "$st" -lt "$k" ] && [ "$k" -lt "$t" ] \
-	|| { echo "the session's end does not kill what the panels started:"; cat "$run/systemctl.log"; exit 1; }
 
 echo "login-time files"
 s="$run/snap/dodo"
@@ -217,12 +202,6 @@ u=/usr/lib/systemd/user/dodo-idle.service
 grep -qx "WorkingDirectory=/" "$u" || { echo "dodo-idle.service runs gtklock outside /"; exit 1; }
 # Killed with swayidle, gtklock would leave a locked screen with no password field.
 grep -qx "KillMode=process" "$u" || { echo "dodo-idle.service would kill a running gtklock"; exit 1; }
-# Programs started from the panels or the desktop icons stay in that unit's control group: a
-# restart of the unit must not kill them.
-for u2 in dodo-panel dodo-xfdesktop; do
-	grep -qx "KillMode=process" "/usr/lib/systemd/user/$u2.service" \
-		|| { echo "$u2.service would kill the programs started from it"; exit 1; }
-done
 sed -n 's/^ExecStart=//p' "$u" > "$run/idle-exec"
 LC_ALL=C grep -o '/usr/[a-z/-]*' "$run/idle-exec" > "$run/idle-bins" || true
 [ -s "$run/idle-bins" ] || { echo "dodo-idle.service runs nothing by an absolute path"; exit 1; }

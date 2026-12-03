@@ -1,11 +1,5 @@
 dodo-session (0.11.1) unstable; urgency=medium
 
-  * A restart or a crash of the panels or of the desktop icons no longer
-    closes the programs started from them: a program started from the
-    Applications menu, a launcher or a desktop icon runs in the control
-    group of that service, and the service now stops only its own process.
-    The end of the session still closes them, also when the session is
-    ended by a signal, and kills what ignores SIGTERM after 5 seconds.
   * Depend on the Dodobian build of xfce4-panel, whose Places menu and own
     menu take the panel's colours, and say in the log when xfce4-panel,
     xfce4-whiskermenu-plugin or xfdesktop4 is not a Dodobian build.
