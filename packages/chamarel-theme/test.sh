@@ -11,7 +11,8 @@
 #   - every title-bar button labwc looks for is there, active and inactive, as well-formed SVG;
 #   - GTK 3 header bars are 32 px (33 with the bottom border): measured in real windows under
 #     Labwc (Debian's, headless): one with a button, a search entry and room for a subtitle, one
-#     with a subtitle shown, and the file chooser's.
+#     with a subtitle shown, and the file chooser's; the subtitle shown lies whole inside its bar,
+#     and the close button is 20 px.
 apt-get install -y -qq --no-install-recommends python3-gi gir1.2-gtk-3.0 gir1.2-gtk-4.0 libxml2-utils \
 	labwc fonts-noto-core >/dev/null
 
@@ -98,8 +99,39 @@ chooser.show_all()
 bars.append(chooser.get_header_bar())
 
 
+def labels(widget, found):
+    if isinstance(widget, Gtk.Label):
+        found.append(widget)
+    if isinstance(widget, Gtk.Container):
+        widget.forall(lambda child: labels(child, found))
+    return found
+
+
+def buttons(widget, found):
+    if isinstance(widget, Gtk.Button):
+        found.append(widget)
+    if isinstance(widget, Gtk.Container):
+        widget.forall(lambda child: buttons(child, found))
+    return found
+
+
 def report():
-    print(" ".join(str(b.get_allocated_height()) for b in bars), flush=True)
+    # The subtitle shown in the second bar: "inside" when all of it lies within the bar
+    subtitle = [l for l in labels(bars[1], []) if l.get_style_context().has_class("subtitle")]
+    # and whole: its glyphs (the ink of its text, where the label draws it) end at least 2 px above
+    # the bar's bottom border; a label's own place can fit while its text runs into the border
+    where = "missing"
+    if subtitle:
+        _, text_y = subtitle[0].get_layout_offsets()
+        ink, _ = subtitle[0].get_layout().get_pixel_extents()
+        bar = bars[1].get_allocation()
+        top, bottom = text_y + ink.y, text_y + ink.y + ink.height
+        inside = top >= bar.y and bottom <= bar.y + bar.height - 1 - 2  # border, 2 px of air
+        where = "inside" if inside else f"cut(text:{top}..{bottom},bar:{bar.y}..{bar.y + bar.height})"
+    # The close button of the first bar
+    close = [w for w in buttons(bars[0], []) if w.get_style_context().has_class("close")]
+    close = close[0].get_allocated_height() if close else "missing"
+    print(" ".join(str(b.get_allocated_height()) for b in bars), where, close, flush=True)
     Gtk.main_quit()
 
 
@@ -111,9 +143,14 @@ for t in $themes; do
 	XDG_RUNTIME_DIR="$run/xdg" WLR_BACKENDS=headless WLR_RENDERER=pixman GTK_THEME=$t LANG=C.UTF-8 \
 		timeout 60 labwc -s "sh -c 'python3 $run/bars.py > $run/$t 2>$run/$t.err; labwc --exit'" \
 		> "$run/labwc.log" 2>&1 || rc=$?
-	got=$(cat "$run/$t" 2>/dev/null)
-	[ "$got" = "33 33 33" ] || {
-		echo "$t: GTK 3 header bars are '$got' px (with subtitle room, with a subtitle, file chooser), not 33 each (labwc exit $rc)"
-		tail -n 5 "$run/$t.err"; exit 1; }
+	read -r room shown chooser subtitle close < "$run/$t" || {
+		echo "$t: no measure of the header bars (labwc exit $rc)"; tail -n 5 "$run/$t.err"; exit 1; }
+	bad=
+	[ "$room" = 33 ] || bad="$bad; a header bar with room for a subtitle is $room px"
+	[ "$shown" = 33 ] || bad="$bad; a header bar showing a subtitle is $shown px"
+	[ "$chooser" = 33 ] || bad="$bad; the file chooser's header bar is $chooser px"
+	[ "$subtitle" = inside ] || bad="$bad; the subtitle shown is not whole inside its bar: $subtitle"
+	[ "$close" = 20 ] || bad="$bad; the close button is $close px, not 20"
+	[ -z "$bad" ] || { echo "$t: GTK 3 title bars, 33 px expected (32 and the bottom border)$bad"; exit 1; }
 done
 echo "theme test: ok"
