@@ -15,8 +15,8 @@
 #     bottom panel with the clock at its right edge; the sound plugin, one per panel process,
 #     only on the primary; every plugin a panel lists is defined, and none is left over;
 #   - the session log says labwc exited cleanly, warns that this labwc is not our build, and
-#     ignores the old pinned= key; after labwc, the session kills what is left in the panels' and
-#     the desktop icons' units before it stops them.
+#     ignores the old pinned= key; after labwc, and only then, the session kills what is left in
+#     the panels' and the desktop icons' units before it stops them.
 #   - the Whisker menu settings are in its defaults.rc, show only the buttons we run, and none of
 #     them is in the panel layout, where Whisker would read past them;
 #   - the gschema override compiles, and the GTK theme, icon theme, cursor, labwc theme and menu
@@ -100,11 +100,14 @@ if grep -E '\[ERROR\] \[[^]]*src/(config|menu|action)' "$log" \
 	echo "labwc found errors in the Dodo config"; exit 1
 fi
 [ ! -e "$run/xdg/dodo" ] || { echo "runtime layer left behind"; exit 1; }
-# The panels and the desktop icons stop only their own process: the session's end kills the
-# programs started from them, before it stops the units.
-k=$(grep -n -x -- "--user kill dodo-panel.service dodo-xfdesktop.service" "$run/systemctl.log" | tail -n 1 | cut -d: -f1)
-t=$(grep -n -- "^--user stop dodo-session.target" "$run/systemctl.log" | tail -n 1 | cut -d: -f1)
-[ -n "$k" ] && [ -n "$t" ] && [ "$k" -lt "$t" ] && [ "$t" -gt "$(grep -n -- "--user start dodo-session.target" "$run/systemctl.log" | cut -d: -f1)" ] \
+# The panels and the desktop icons stop only their own process: the session's end, and only the
+# end (another session may own them at the start), kills the programs started from them, before it
+# stops the units.
+log_line() { grep -n -x -- "$1" "$run/systemctl.log" | cut -d: -f1; }
+k=$(log_line "--user kill dodo-panel.service dodo-xfdesktop.service")
+st=$(log_line "--user start dodo-session.target")
+t=$(log_line "--user stop dodo-session.target graphical-session.target graphical-session-pre.target" | tail -n 1)
+[ "$(printf '%s\n' "$k" | grep -c .)" = 1 ] && [ "$(printf '%s\n' "$st" | grep -c .)" = 1 ] && [ "$st" -lt "$k" ] && [ "$k" -lt "$t" ] \
 	|| { echo "the session's end does not kill what the panels started:"; cat "$run/systemctl.log"; exit 1; }
 
 echo "login-time files"
