@@ -7,15 +7,19 @@
 # archive signing subkey (apt/keygen.sh). Neither CI nor the server ever sees the key.
 #
 # Usage: apt/release.sh <step>, the steps in this order:
-#   fetch [run-id]  packages of the green CI run for the commit origin/main points at (or of run-id,
-#                   a push, schedule or manual run of this repository on a commit in main's history)
+#   fetch [run-id]  packages of the green CI run for the commit dev points at (or of run-id, a push,
+#                   schedule or manual run of this repository on a commit in dev's history), which
+#                   must have main in its history: a release moves main forward only
 #   build           add what is new to the aptly repo, snapshot it, publish the snapshot unsigned
 #   sign            sign the Release file (InRelease, Release.gpg) with the archive subkey
 #   check           in a clean debian:forky container, served as apt.dodobian.org over local http:
 #                   install the keyring package, apt update (amd64, arm64, sources) with that key only,
 #                   install our packages, prove the pin beats a higher Debian version, remove the keyring
-#   upload          rsync the checked tree to the server (asks first): files, then indexes, then Release
+#   upload          rsync the checked tree to the server (asks first): files, then indexes, then Release;
+#                   then move main to the released commit (a plain push: fast-forward or nothing)
 #
+# Branches (CONTRIBUTING.md, "How a change reaches users"): work is pushed to dev, CI builds and tests
+# it there, a release takes a green dev commit, and main always names what the archive holds.
 # Channel: suite forky-testing, component main; amd64, arm64 and source. Debug symbols stay out.
 # A package whose name, version and architecture are already in the archive is skipped: another
 # build of the same version (the weekly CI rebuild) never replaces a published file.
@@ -33,6 +37,10 @@ set -eu
 # DODOBIAN_ROOT lets apt/test.sh run a sabotaged copy of this script against this repository.
 root=${DODOBIAN_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 repo=dodobian/dodobian
+from=dev
+to=main
+# DODOBIAN_GIT_REMOTE lets apt/test.sh use a throwaway remote instead of GitHub.
+remote=${DODOBIAN_GIT_REMOTE:-origin}
 suite=forky-testing
 site=https://apt.dodobian.org
 key=${DODOBIAN_ARCHIVE_KEY:-$root/packages/dodobian-archive-keyring/keyrings/dodobian-archive-keyring.asc}
@@ -41,6 +49,8 @@ public=$state/public
 # DODOBIAN_INCOMING keeps apt/test.sh away from the packages of a real release.
 incoming=${DODOBIAN_INCOMING:-$root/build/apt/incoming}
 ci=$(dirname "$incoming")/ci
+# The commit the fetched packages were built from, for upload to move main to.
+released=$(dirname "$incoming")/commit
 # The image packages/build.sh builds in, plus aptly.
 image=${DODOBIAN_BUILD_IMAGE:-debian:forky@sha256:f3671d5a279b1ae356c7318ce6cdb84c600c2063d708ee97d3cce607bebfb85a}
 tool=dodobian-aptly:$(printf %s "$image" | sha256sum | cut -c1-12)
@@ -49,6 +59,12 @@ tool=dodobian-aptly:$(printf %s "$image" | sha256sum | cut -c1-12)
 conf=${XDG_CONFIG_HOME:-$HOME/.config}/dodobian/release.conf
 
 die() { echo "$*" >&2; exit 1; }
+
+# The commit a branch of the remote points at now, fetched so that its history is here to check.
+tip() {
+	git -C "$root" fetch -q "$remote" "refs/heads/$1" || die "cannot fetch $1 from $remote"
+	git -C "$root" rev-parse FETCH_HEAD || die "cannot read the commit of $1"
+}
 
 load_conf() {
 	[ -f "$conf" ] || die "no $conf: it names the upload target (upload_to=, upload_ssh=)"
@@ -94,25 +110,29 @@ take() { # <dir> <arch of the build>
 }
 
 fetch() {
-	git -C "$root" fetch -q origin main
-	sha=$(git -C "$root" rev-parse origin/main)
+	rm -f "$released"
+	sha=$(tip "$from") || exit 1
 	run=${1:-$(gh run list -R "$repo" --workflow packages.yml --commit "$sha" --status success \
 		--json databaseId,event -q '[.[] | select(.event == "push" or .event == "schedule"
 			or .event == "workflow_dispatch")][0].databaseId // empty')}
-	[ -n "$run" ] || die "no green packages run for origin/main ($sha) yet"
-	# Only what this repository built from main: a fork's pull request can be called main too.
+	[ -n "$run" ] || die "no green packages run for $from ($sha) yet"
+	# Only what this repository built from dev: a fork's pull request can be called dev too.
 	info=$(gh api "repos/$repo/actions/runs/$run" \
 		-q '[.head_repository.full_name, .event, .head_branch, .head_sha, .conclusion, .name] | join(" ")')
 	# shellcheck disable=SC2086 # six words, split on purpose
 	set -- $info
 	[ "$1" = "$repo" ] || die "run $run was built in $1, not $repo"
 	case $2 in push | schedule | workflow_dispatch) ;; *) die "run $run is a $2 run" ;; esac
-	[ "$3" = main ] || die "run $run built $3, not main"
-	# The newest green run is on origin/main itself; a run named by hand may be an older main commit
-	# (when the newest one is red or still building), but never one outside main's history.
+	[ "$3" = "$from" ] || die "run $run built $3, not $from"
+	# The newest green run is on dev itself; a run named by hand may be an older dev commit
+	# (when the newest one is red or still building), but never one outside dev's history.
 	git -C "$root" merge-base --is-ancestor "$4" "$sha" 2>/dev/null ||
-		die "run $run built $4, which is not in the history of origin/main ($sha)"
+		die "run $run built $4, which is not in the history of $from ($sha)"
 	[ "$5" = success ] && [ "$6" = packages ] || die "run $run is $6, $5"
+	# main names what the archive holds; a release moves it forward, never back or aside.
+	now=$(tip "$to") || exit 1
+	git -C "$root" merge-base --is-ancestor "$now" "$4" 2>/dev/null ||
+		die "run $run built $4, and $to ($now) is not in its history: a release moves $to forward only"
 	rm -rf "$ci" "$incoming" && mkdir -p "$incoming"
 	gh run download "$run" -R "$repo" -D "$ci" ||
 		die "no artifacts for run $run: they expire after 14 days; rerun it (gh run rerun $run -R $repo)"
@@ -120,6 +140,7 @@ fetch() {
 		a=$(basename "$d")
 		take "$d" "${a##*-}"
 	done
+	printf '%s\n' "$4" >"$released"
 	echo "CI run $run, $4:"; ls "$incoming"
 }
 
@@ -291,7 +312,13 @@ upload() {
 	fi
 	load_conf
 	published_kept
-	echo "upload $public/ to $upload_to ($site)?"
+	# The commit these packages were built from: main moves to it once they are uploaded.
+	c=$(cat "$released" 2>/dev/null) || die "no $released: run fetch first"
+	case $c in '' | *[!0-9a-f]*) die "$released does not hold a commit: run fetch again" ;; esac
+	now=$(tip "$to") || exit 1
+	git -C "$root" merge-base --is-ancestor "$now" "$c" 2>/dev/null ||
+		die "$to ($now) is no longer in the history of $c: run fetch again"
+	echo "upload $public/ to $upload_to ($site), then move $to to $c?"
 	printf 'type yes: '
 	read -r answer
 	[ "$answer" = yes ] || die "not uploaded"
@@ -307,6 +334,13 @@ upload() {
 	r "$d/Release" "$d/Release.gpg" "$d/InRelease" "${upload_to}dists/$suite/"
 	r --delete "$public/" "$upload_to"
 	echo "uploaded"
+	if [ "$now" = "$c" ]; then
+		echo "$to already names $c"
+	elif git -C "$root" push -q "$remote" "$c:refs/heads/$to"; then
+		echo "$to moved to $c"
+	else
+		die "uploaded, but $to was not moved; move it with: git push $remote $c:refs/heads/$to"
+	fi
 }
 
 step=${1:-}
@@ -314,5 +348,5 @@ step=${1:-}
 case $step in
 fetch) fetch "$@" ;;
 build | sign | check | upload) "$step" ;;
-*) sed -n '9,17p' "$0" >&2; exit 2 ;;
+*) sed -n '9,19p' "$0" >&2; exit 2 ;;
 esac

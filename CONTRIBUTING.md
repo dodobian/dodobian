@@ -30,8 +30,35 @@ tools/test-hooks.sh            # must end with "0 failed": proves the hooks run 
 
 The pre-commit hook checks what is staged: no Cyrillic outside `site/ru/`, no secrets (it needs
 [gitleaks](https://github.com/gitleaks/gitleaks) and refuses without it), and shellcheck over every
-script (it needs shellcheck). The commit-msg hook checks the Conventional Commits form below. CI runs
-the same checks on the whole tree, so an unwired hook is caught there.
+script (it needs shellcheck). It also runs the tests that take seconds on a snapshot of what is being
+committed: the theme check when `brand/` or `packages/` change, the hook tests when `.githooks/` or
+`tools/` change; and the archive tests (`apt/test.sh`, docker, a few minutes) when `apt/` changes. The
+commit-msg hook checks the Conventional Commits form below. CI runs the same checks on the whole tree,
+so an unwired hook is caught there.
+
+## How a change reaches users
+
+```
+commit (hooks) --> push to dev --> CI builds and tests every package --> release --> main
+                                    (amd64 + arm64, clean containers)     (apt/release.sh, signed)
+```
+
+| Branch | Holds | APT suite | Moved by |
+|---|---|---|---|
+| `dev` | work, pushed as it is committed | `forky-testing` gets it at a release | a push |
+| `main` | what users of the archive have now | `forky-testing` today; the `main` suite once it exists | a release, fast-forward, never by hand |
+
+1. **Before a commit**, build and test the package you changed: `packages/build.sh <package>` runs
+   its lintian checks and its own `test.sh` in clean containers. The hooks check each commit.
+2. **Push to `dev`.** CI (`.github/workflows/packages.yml`) builds and tests every package on amd64
+   and arm64; `lint.yml` and, for `apt/`, `apt.yml` run too. A red run is fixed by a new commit on
+   `dev`.
+3. **Release** a green `dev` commit with `apt/release.sh`: it takes that run's packages (built once,
+   in CI), signs the archive with the maintainer's subkey, checks it, uploads it, and moves `main` to
+   that commit. Nothing reaches the archive or `main` any other way.
+4. **Later, two suites:** releases from `dev` go to `testing` only, and a checked group is copied to
+   `main` (the archive's) in one step, which then moves `main` (the branch). `git log main..dev` reads
+   as "built and tested, not yet with users".
 
 Each clone may also keep a list of words that must never be published, one per line, in
 `.git/info/forbidden-words` (inside `.git`, so never committed): host names, home paths, the names of

@@ -11,7 +11,7 @@
 # APT_TEST_RELEASE and APT_TEST_KEYGEN run the cases against another copy of a script: that is how a
 # new case is proven to fail, once, by breaking its guard in a copy (the result goes in the commit
 # message; the broken copies are not kept).
-# Needs docker, bash, git (with origin/main fetched), gpg, rsync. Installs nothing on the host;
+# Needs docker, bash, git (this clone's history: HEAD and two parents), gpg, rsync. Installs nothing on the host;
 # leaves only build/dodobian-archive-keyring, a normal build of the package; the packages of a real
 # release in build/apt/ are never touched.
 # SC2015: ok and bad always return 0, so "test && ok || bad" is an if-then-else here.
@@ -53,9 +53,14 @@ expect() {
 
 fixtures() {
 	step "fixtures"
-	git -C "$root" fetch -q origin main || { say "cannot fetch origin/main"; exit 2; }
-	main=$(git -C "$root" rev-parse origin/main)
-	older=$(git -C "$root" rev-parse origin/main~1 2>/dev/null) || { say "origin/main has no parent here (shallow clone?)"; exit 2; }
+	# The git remote a release fetches dev and main from and pushes main to: a bare clone of this one,
+	# never GitHub. dev is HEAD, main one commit behind; reset_remote puts them back.
+	dev=$(git -C "$root" rev-parse HEAD) || { say "cannot read HEAD"; exit 2; }
+	older=$(git -C "$root" rev-parse HEAD~1 2>/dev/null) || { say "HEAD has no parent here (shallow clone?)"; exit 2; }
+	oldest=$(git -C "$root" rev-parse HEAD~2 2>/dev/null) || { say "HEAD~1 has no parent here (shallow clone?)"; exit 2; }
+	git clone -q --bare "$root" "$work/remote.git" || { say "cannot make the throwaway remote"; exit 2; }
+	export DODOBIAN_GIT_REMOTE=$work/remote.git
+	reset_remote
 	real_rsync=$(command -v rsync)
 
 	# The archive key, made by keygen.sh itself, and a second key for a keyring that lies.
@@ -134,6 +139,12 @@ fixtures() {
 	conf down "nobody@127.0.0.1:apt/" "ssh -p 1 -o ConnectTimeout=3 -o BatchMode=yes"
 }
 
+# The throwaway remote: dev at HEAD, main at HEAD~1 (or at <commit>).
+reset_remote() {
+	git -C "$work/remote.git" update-ref refs/heads/dev "$dev"
+	git -C "$work/remote.git" update-ref refs/heads/main "${1:-$older}"
+}
+remote_main() { git -C "$work/remote.git" rev-parse refs/heads/main; }
 # A release.sh run in its own state, with a given target: rel <state> <target conf> <args...>
 rel() { local st=$1 cf=$2; shift 2; env DODOBIAN_ROOT="$root" DODOBIAN_INCOMING="$work/incoming" DODOBIAN_APTLY_ROOT="$work/st-$st" XDG_CONFIG_HOME="$work/cfg-$cf" sh "$RELEASE" "$@"; }
 run_as() { # <artifact set> <run> <repo event branch sha conclusion name>
@@ -144,31 +155,42 @@ fresh_target() { rm -rf "$work/t-$1"; mkdir -p "$work/t-$1"; mkdir -p "$work/cfg
 # ---------------------------------------------------------------- cases
 
 case_fetch() {
-	step "fetch: only this repository's push, schedule or manual runs on main's history"
+	step "fetch: only this repository's push, schedule or manual runs on dev's history, ahead of main"
 	local repo=dodobian/dodobian
-	run_as good 1 "$repo push main $main success packages"
-	expect "run of origin/main" pass "CI run 1" "" rel f held fetch &&
+	reset_remote
+	run_as good 1 "$repo push dev $dev success packages"
+	expect "run of dev" pass "CI run 1" "" rel f held fetch &&
 		{ set -- "$work"/incoming/*dbgsym*; [ -e "$1" ] && bad "debug package taken" || ok "debug package left out"
-		  set -- "$work"/incoming/dodo-theme_*_all.deb; [ $# = 1 ] && [ -e "$1" ] && ok "all-architecture package taken once" || bad "all-architecture package taken $# times"; }
-	run_as good 2 "someone/fork push main $main success packages"
+		  set -- "$work"/incoming/dodo-theme_*_all.deb; [ $# = 1 ] && [ -e "$1" ] && ok "all-architecture package taken once" || bad "all-architecture package taken $# times"
+		  [ "$(cat "$work/commit")" = "$dev" ] && ok "the released commit is recorded" || bad "recorded commit: $(cat "$work/commit" 2>/dev/null)"; }
+	run_as good 2 "someone/fork push dev $dev success packages"
 	expect "fork run refused" fail "not $repo" "" rel f held fetch 2
-	run_as good 3 "$repo pull_request main $main success packages"
+	[ ! -e "$work/commit" ] && ok "a refused fetch leaves no commit to release" || bad "a refused fetch left $(cat "$work/commit")"
+	run_as good 3 "$repo pull_request dev $dev success packages"
 	expect "pull request run refused" fail "pull_request run" "" rel f held fetch 3
-	run_as good 4 "$repo push main $older success packages"
-	expect "older main commit by run id" pass "CI run 4" "" rel f held fetch 4
-	run_as good 5 "$repo push main 0123456789abcdef0123456789abcdef01234567 success packages"
-	expect "commit outside main's history refused" fail "not in the history" "" rel f held fetch 5
-	run_as good 6 "$repo push main $main failure packages"
-	expect "red run refused" fail "failure" "" rel f held fetch 6
+	run_as good 4 "$repo push main $dev success packages"
+	expect "run of main refused" fail "built main, not dev" "" rel f held fetch 4
+	reset_remote "$oldest"
+	run_as good 5 "$repo push dev $older success packages"
+	expect "older dev commit by run id" pass "CI run 5" "" rel f held fetch 5
+	reset_remote
+	run_as good 6 "$repo push dev 0123456789abcdef0123456789abcdef01234567 success packages"
+	expect "commit outside dev's history refused" fail "not in the history" "" rel f held fetch 6
+	run_as good 7 "$repo push dev $dev failure packages"
+	expect "red run refused" fail "failure" "" rel f held fetch 7
+	reset_remote "$dev"
+	run_as good 8 "$repo push dev $older success packages"
+	expect "a commit main is already past: refused" fail "forward only" "" rel f held fetch 8
+	reset_remote
 }
 
 case_build_guards() {
 	step "build: an empty state publishes only where the target holds nothing"
-	run_as lying 1 "dodobian/dodobian push main $main success packages"
+	run_as lying 1 "dodobian/dodobian push dev $dev success packages"
 	rel f held fetch >/dev/null 2>&1
 	fresh_target lie
 	expect "keyring carrying another key refused" fail "another key" "" rel lie lie build
-	run_as good 1 "dodobian/dodobian push main $main success packages"
+	run_as good 1 "dodobian/dodobian push dev $dev success packages"
 	rel f held fetch >/dev/null 2>&1
 	expect "empty state, target holds a release: refused" fail "holds a release" "" rel e1 held build
 	expect "empty state, target unreachable: refused" fail "cannot ask" "" rel e2 down build
@@ -176,7 +198,7 @@ case_build_guards() {
 
 case_release() {
 	step "build, sign, check, upload into an empty target"
-	run_as good 1 "dodobian/dodobian push main $main success packages"
+	run_as good 1 "dodobian/dodobian push dev $dev success packages"
 	rel f held fetch >/dev/null 2>&1
 	fresh_target a
 	expect "build on an empty state, empty target" pass "next: apt/release.sh sign" "" rel a a build || return 1
@@ -185,8 +207,14 @@ case_release() {
 	expect "upload refused when the target cannot be asked" fail "cannot ask" "yes" rel a down upload
 	expect "upload answered no sends nothing" fail "not uploaded" "no" rel a a upload
 	[ -z "$(ls -A "$work/t-a")" ] && ok "target still empty after no" || bad "files sent after no"
+	reset_remote
+	git -C "$work/remote.git" update-ref refs/heads/main "$(git -C "$work/remote.git" commit-tree -m elsewhere "$older^{tree}")"
+	expect "upload refused when main moved aside since fetch" fail "run fetch again" "yes" rel a a upload
+	[ -z "$(ls -A "$work/t-a")" ] && ok "target still empty after that refusal" || bad "files sent although main moved aside"
+	reset_remote
 	: >"$work/rsync.log"
-	expect "first upload" pass "uploaded" "yes" rel a a upload || return 1
+	expect "first upload moves main" pass "main moved to $dev" "yes" rel a a upload || return 1
+	[ "$(remote_main)" = "$dev" ] && ok "main names the released commit" || bad "main is $(remote_main), not $dev"
 	# Order: files, then indexes without the Release files, then the Release files, then deletions.
 	awk '/--list-only/ { next } { n++ }
 		n && /\/pool\/ /                                   { p = n }
@@ -197,7 +225,7 @@ case_release() {
 		ok "upload order: pool, indexes, Release, deletions" || bad "upload order: $(tr '\n' '|' <"$work/rsync.log")"
 	diff -r --no-dereference "$work/st-a/public" "$work/t-a" 2>&1 | grep -v -e '^Only in .*by-hash' >/dev/null &&
 		bad "target differs from the checked tree" || ok "target equals the checked tree"
-	expect "second upload of the same tree passes the guard" pass "still in the tree" "yes" rel a a upload
+	expect "second upload of the same tree passes the guard" pass "main already names" "yes" rel a a upload
 	printf '\nPackage: ghost\nVersion: 1\nArchitecture: arm64\n' >>"$work/t-a/dists/$suite/main/binary-arm64/Packages"
 	expect "target publishing what the tree lacks: refused" fail "lacks what" "yes" rel a a upload
 	grep -q ghost "$work/t-a/dists/$suite/main/binary-arm64/Packages" && ok "target untouched after refusal" || bad "target changed after refusal"
@@ -208,7 +236,7 @@ case_release() {
 
 case_pin() { # <keyring deb> : a release whose keyring is that package must pass check
 	step "check with keyring $1"
-	run_as good 1 "dodobian/dodobian push main $main success packages"
+	run_as good 1 "dodobian/dodobian push dev $dev success packages"
 	rel f held fetch >/dev/null 2>&1
 	cp "$work/kr/$1" "$work/incoming/dodobian-archive-keyring_0.1.0_all.deb"
 	fresh_target "p$1"

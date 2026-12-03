@@ -10,7 +10,7 @@ name: apt
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
     paths:
       - apt/**
       - packages/build.sh
@@ -40,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # fetch checks a run against main's history, so the test needs that history.
+          # The test makes a throwaway remote from this clone, with dev at HEAD and main behind it, so it needs that history.
           fetch-depth: 0
           persist-credentials: false
       - name: Test the archive tooling
