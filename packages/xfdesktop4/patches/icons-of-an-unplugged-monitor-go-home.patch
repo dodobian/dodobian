@@ -1,0 +1,120 @@
+Description: icons of an unplugged monitor go back to it when it returns
+ xfdesktop keeps one layout of icon places per monitor, with a level: the
+ primary monitor's is 0, another monitor's 1, and when an icon has a place in
+ two layouts of connected monitors, the higher level wins. When a monitor is
+ unplugged, its icons are shown on the one left and placed there, and that
+ place is saved in the layout of the monitor left. When the first monitor
+ comes back, the icon is in both layouts, and if the one left is a secondary
+ (level 1), its layout wins: the icon stays on the wrong monitor for good.
+ With the primary unplugged and plugged back in, every desktop icon did.
+ .
+ A layout whose monitor goes away while xfdesktop runs is now remembered as
+ lost until its monitor returns, and stays as it was: nothing is written to
+ it or removed from it in the meantime (the desktop of the monitor gone, still
+ being torn down, reported its icons at the places the monitor left showed
+ them). An icon that has a place in a lost layout is still shown on the
+ monitor left, but its place there is not saved: when its monitor comes back,
+ it has a place in that layout only and goes home. A change made to such an
+ icon in the meantime (moving it by hand) is not kept either. A monitor
+ missing when xfdesktop starts is not lost in this sense.
+Author: The Dodobian authors
+Forwarded: no
+Last-Update: 2026-12-03
+---
+diff --git a/src/xfdesktop-icon-position-configs.c b/src/xfdesktop-icon-position-configs.c
+index f2d0616..6b58011 100644
+--- a/src/xfdesktop-icon-position-configs.c
++++ b/src/xfdesktop-icon-position-configs.c
+@@ -82,6 +82,8 @@ struct _XfdesktopIconPositionConfigs {
+     GFile *file;
+     GList *configs;  // XfdesktopIconPositionConfig (owner)
+     GHashTable *config_to_monitor;  // XfdesktopIconPositionConfig -> XfwMonitor
++    // Configs whose monitor went away while we ran and has not come back (a set)
++    GHashTable *lost_configs;
+
+     guint scheduled_save_id;
+ };
+@@ -667,6 +669,7 @@ xfdesktop_icon_position_configs_new(GFile *file) {
+     XfdesktopIconPositionConfigs *configs = g_new0(XfdesktopIconPositionConfigs, 1);
+     configs->file = g_object_ref(file);
+     configs->config_to_monitor = g_hash_table_new(g_direct_hash, g_direct_equal);
++    configs->lost_configs = g_hash_table_new(g_direct_hash, g_direct_equal);
+
+     return configs;
+ }
+@@ -1199,6 +1202,11 @@ xfdesktop_icon_position_configs_remove_icon(XfdesktopIconPositionConfigs *config
+     g_return_if_fail(config != NULL);
+     g_return_if_fail(icon_id != NULL);
+
++    // As in set_icon_position(): the layout of a monitor that went away stays as it was
++    if (g_hash_table_contains(configs->lost_configs, config)) {
++        return;
++    }
++
+     g_hash_table_remove(config->icon_positions, icon_id);
+     schedule_save(configs);
+ }
+@@ -1215,6 +1223,26 @@ xfdesktop_icon_position_configs_set_icon_position(XfdesktopIconPositionConfigs *
+     g_return_if_fail(config != NULL);
+     g_return_if_fail(identifier != NULL);
+
++    // The layout of a monitor that went away stays as it was: its desktop, still being torn down,
++    // may report its icons where the monitor left shows them now.
++    if (g_hash_table_contains(configs->lost_configs, config)) {
++        DBG("not changing the layout of a monitor that is away");
++        return;
++    }
++
++    // An icon shown on this monitor only because the monitor it lives on went away is not written
++    // here: else this monitor's layout, at a higher level, would keep it when its own monitor
++    // comes back. It goes home then.
++    GHashTableIter lost_iter;
++    XfdesktopIconPositionConfig *lost_config;
++    g_hash_table_iter_init(&lost_iter, configs->lost_configs);
++    while (g_hash_table_iter_next(&lost_iter, (gpointer)&lost_config, NULL)) {
++        if (g_hash_table_contains(lost_config->icon_positions, identifier)) {
++            DBG("not saving the place of an icon whose monitor is away");
++            return;
++        }
++    }
++
+     XfdesktopIconPosition *position = g_hash_table_lookup(config->icon_positions, identifier);
+     if (position == NULL) {
+         position = g_new0(XfdesktopIconPosition, 1);
+@@ -1349,6 +1377,7 @@ xfdesktop_icon_position_configs_assign_monitor(XfdesktopIconPositionConfigs *con
+         configs->configs = g_list_insert_sorted(configs->configs, config, compare_configs_by_level);
+     }
+     g_hash_table_insert(configs->config_to_monitor, config, monitor);
++    g_hash_table_remove(configs->lost_configs, config);
+
+     schedule_save(configs);
+ }
+@@ -1361,9 +1390,11 @@ xfdesktop_icon_position_configs_unassign_monitor(XfdesktopIconPositionConfigs *c
+     GHashTableIter iter;
+     g_hash_table_iter_init(&iter, configs->config_to_monitor);
+
++    XfdesktopIconPositionConfig *config;
+     XfwMonitor *a_monitor;
+-    while (g_hash_table_iter_next(&iter, NULL, (gpointer)&a_monitor)) {
++    while (g_hash_table_iter_next(&iter, (gpointer)&config, (gpointer)&a_monitor)) {
+         if (a_monitor == monitor) {
++            g_hash_table_add(configs->lost_configs, config);
+             g_hash_table_iter_remove(&iter);
+             break;
+         }
+@@ -1376,6 +1407,7 @@ xfdesktop_icon_position_configs_delete_config(XfdesktopIconPositionConfigs *conf
+     g_return_if_fail(config != NULL);
+
+     g_hash_table_remove(configs->config_to_monitor, config);
++    g_hash_table_remove(configs->lost_configs, config);
+     configs->configs = g_list_remove(configs->configs, config);
+
+     xfdesktop_icon_position_config_free(config);
+@@ -1404,6 +1436,7 @@ xfdesktop_icon_position_configs_free(XfdesktopIconPositionConfigs *configs) {
+         }
+
+         g_hash_table_destroy(configs->config_to_monitor);
++        g_hash_table_destroy(configs->lost_configs);
+         g_list_free_full(configs->configs, (GDestroyNotify)xfdesktop_icon_position_config_free);
+         g_object_unref(configs->file);
+         g_free(configs);
