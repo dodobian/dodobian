@@ -48,6 +48,9 @@ commit (hooks) --> push to dev --> CI builds and tests every package --> release
 | `dev` | work, pushed as it is committed | `forky-testing` gets it at a release | a push |
 | `main` | what users of the archive have now | `forky-testing` today; the `main` suite once it exists | a release, fast-forward, never by hand |
 
+`main` is the default branch, so the repository shows what users have; open pull requests against
+`dev`.
+
 1. **Before a commit**, build and test the package you changed: `packages/build.sh <package>` runs
    its lintian checks and its own `test.sh` in clean containers. The hooks check each commit.
 2. **Push to `dev`.** CI (`.github/workflows/packages.yml`) builds and tests every package on amd64
