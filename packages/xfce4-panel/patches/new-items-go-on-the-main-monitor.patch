@@ -1,0 +1,79 @@
+Description: put a new item on the main monitor's panel without asking which
+ With two or more panels, an item added from outside the panel (an
+ application's "Add to Panel" in the Applications menu, which calls the
+ panel's AddNewItem over D-Bus) opened a modal "choose a panel" dialog naming
+ the panels "Panel 1", "Panel 2"... The caller waits for the D-Bus reply all
+ that time: Whisker gives up after about 25 seconds with "Timeout was
+ reached", and the dialog can come up late or behind other windows.
+ .
+ The item now goes on the unlocked panel placed by name on the primary
+ monitor (as libxfce4windowing tells it), else on the panel placed on
+ "Primary". In Dodo that is the bottom panel of the main monitor, under the
+ Applications menu the item comes from. The dialog stays for when no panel
+ is on the primary monitor.
+Author: The Dodobian authors
+Forwarded: no
+Last-Update: 2026-12-03
+---
+diff --git a/panel/panel-application.c b/panel/panel-application.c
+index 34fc6f1..ceae8d8 100644
+--- a/panel/panel-application.c
++++ b/panel/panel-application.c
+@@ -40,6 +40,7 @@
+ #include <glib/gstdio.h>
+ #include <libxfce4ui/libxfce4ui.h>
+ #include <libxfce4util/libxfce4util.h>
++#include <libxfce4windowing/libxfce4windowing.h>
+ #include <xfconf/xfconf.h>
+
+ #ifdef HAVE_GTK_LAYER_SHELL
+@@ -1474,6 +1475,38 @@ panel_application_destroy_dialogs (PanelApplication *application)
+
+
+
++/* The panel a new item goes on when nobody named one: the unlocked panel placed by name on the
++ * primary monitor, else the one placed on "Primary", else none. In Dodo that is the bottom panel
++ * of the main monitor, under the Applications menu the item usually comes from. */
++static PanelWindow *
++panel_application_get_window_for_new_item (PanelApplication *application)
++{
++  XfwScreen *screen = xfw_screen_get_default ();
++  XfwMonitor *primary = xfw_screen_get_primary_monitor (screen);
++  const gchar *connector = primary != NULL ? xfw_monitor_get_connector (primary) : NULL;
++  PanelWindow *on_primary = NULL;
++  PanelWindow *on_connector = NULL;
++
++  for (GSList *li = application->windows; li != NULL && on_connector == NULL; li = li->next)
++    {
++      gchar *output_name = NULL;
++
++      if (panel_window_get_locked (li->data))
++        continue;
++      g_object_get (li->data, "output-name", &output_name, NULL);
++      if (connector != NULL && g_strcmp0 (output_name, connector) == 0)
++        on_connector = li->data;
++      else if (on_primary == NULL && g_strcmp0 (output_name, "Primary") == 0)
++        on_primary = li->data;
++      g_free (output_name);
++    }
++  g_object_unref (screen);
++
++  return on_connector != NULL ? on_connector : on_primary;
++}
++
++
++
+ void
+ panel_application_add_new_item (PanelApplication *application,
+                                 PanelWindow *window,
+@@ -1493,6 +1526,10 @@ panel_application_add_new_item (PanelApplication *application,
+
+   if (panel_module_factory_has_module (application->factory, plugin_name))
+     {
++      /* with 2 or more panels, the panel of the main monitor, without asking */
++      if (window == NULL && LIST_HAS_TWO_OR_MORE_ENTRIES (application->windows))
++        window = panel_application_get_window_for_new_item (application);
++
+       if (window == NULL)
+         {
+           /* find a suitable panel if there are 2 or more panel */

@@ -2,8 +2,9 @@
 # Copyright (C) 2026 The Dodobian authors
 # shellcheck shell=sh
 #
-# Test of our xfce4-panel patch. Run by packages/build.sh inside the install-test container, after
-# our xfce4-panel is installed.
+# Test of our xfce4-panel patches. Run by packages/build.sh inside the install-test container, after
+# our xfce4-panel (and our libxfce4windowing, test-with) is installed.
+#   monitors.sh, after the menu test: the panels on two monitors, and "Add to Panel" without asking.
 #   The panel's own menu (a right click on an empty part of a panel) is attached to the panel so
 #   that a theme can style it, and attaching keeps a reference to the menu until it is detached.
 #   Labwc (Debian's, software rendering) runs headless with one empty top panel; the panel is
@@ -12,7 +13,7 @@
 #   menus must have been created (the clicks reached the panel) and at most one may be alive.
 export DEBIAN_FRONTEND=noninteractive
 apt-get install -y -qq --no-install-recommends labwc wlrctl dbus-daemon xfconf \
-	gcc libc6-dev pkg-config libgtk-3-dev >/dev/null
+	gcc libc6-dev pkg-config libgtk-3-dev wlr-randr grim swaybg >/dev/null
 
 here=$(dirname "$0")
 run=$(mktemp -d)
@@ -75,3 +76,5 @@ if [ "$alive" -gt 1 ]; then
 	echo "the panel keeps its closed menus alive: $alive of $created"; exit 1
 fi
 echo "the panel frees its menu when it closes"
+
+sh "$here/monitors.sh"
