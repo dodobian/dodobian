@@ -4,7 +4,8 @@
 # sized-window.py APP_ID WIDTH HEIGHT [MIN_WIDTH MIN_HEIGHT] : a window of one colour that asks
 # for server-side decorations, takes the size the compositor configures (never below its
 # minimum, as a real client does) and writes "WIDTH HEIGHT" to $RUN/APP_ID.size after every
-# change. Used by packages/labwc/outputs.sh.
+# change, and the last size the compositor asked for to $RUN/APP_ID.asked. Used by
+# packages/labwc/outputs.sh.
 import os
 import sys
 
@@ -58,8 +59,17 @@ pending = [0, 0]
 size = [0, 0]
 
 
+def write(path, w, h):
+    with open(path + ".tmp", "w") as f:
+        f.write(f"{w} {h}\n")
+    os.replace(path + ".tmp", path)
+
+
 def on_toplevel_configure(_toplevel, w, h, _states):
     pending[0], pending[1] = w, h
+    # What the compositor asked for, before the client holds to its minimum (APP_ID.asked)
+    if w and h:
+        write(os.path.join(os.environ["RUN"], app_id + ".asked"), w, h)
 
 
 def on_surface_configure(xs, serial):
@@ -70,9 +80,7 @@ def on_surface_configure(xs, serial):
         size[0], size[1] = w, h
         viewport.set_destination(w, h)
         xs.set_window_geometry(0, 0, w, h)
-        with open(out + ".tmp", "w") as f:
-            f.write(f"{w} {h}\n")
-        os.replace(out + ".tmp", out)
+        write(out, w, h)
     surface.attach(buffer, 0, 0)
     surface.damage_buffer(0, 0, 1, 1)
     surface.commit()

@@ -8,8 +8,10 @@
 # and a large one of 2560x1440; windows are sized-window.py clients, which report the size they
 # are given, and their places come from labwc's scene dump (the Debug action).
 #   - The large output switched off: a window larger than the small one is fitted into its usable
-#     area, title bar visible; a window with a minimum size larger than that keeps its minimum,
-#     title bar at the top left. Switched on again: both are back in their places and sizes.
+#     area, title bar visible; a window with a minimum size larger than that is not asked for less
+#     (sized-window.py writes what it is asked for), title bar at the top left. Switched on
+#     again: both are back in their places and sizes. A window moved by the user while its output
+#     was off stays where it was dropped, and a drag back gives it the size it had there.
 #   - Dragged (the Move action, the pointer moved by wlrctl, a click to drop) on the same output:
 #     the size stays. Dropped on the small output: fitted. Resized there by hand, dragged back:
 #     the size it had on the large output. Dragged to the small one again: the size given there.
@@ -46,6 +48,12 @@ geo() {
 	echo "$xy $(cat "$RUN/$1.size")"
 }
 size() { geo "$1" | cut -d' ' -f3-; }
+# "yes" unless the compositor asked APP for less than WIDTH x HEIGHT (asking nothing is fine)
+not_below() {
+	[ -f "$RUN/$1.asked" ] || { echo yes; return; }
+	read -r w h < "$RUN/$1.asked"
+	if [ "$w" -ge "$2" ] && [ "$h" -ge "$3" ]; then echo yes; else echo "asked $w $h"; fi
+}
 # The small output's usable area is 0,30 1280x690; a window inside it has its 1 px borders and,
 # above it, its 27 px title bar inside too
 fits() {
@@ -84,7 +92,7 @@ check "start: big on the large output" "1560" "$(echo "$big" | cut -d' ' -f1)"
 wlr-randr --output HEADLESS-2 --off; sleep 1
 check "off: big fitted to the small output" yes "$(fits big)"
 check "off: big keeps its title bar" yes "$(title big)"
-check "off: minw keeps its minimum" "1600 900" "$(size minw)"
+check "off: minw is not asked below its minimum" yes "$(not_below minw 1600 900)"
 check "off: minw's title bar at the top left" "1 57" "$(geo minw | cut -d' ' -f1-2)"
 wlr-randr --output HEADLESS-2 --on --custom-mode 2560x1440 --pos 1280,0; sleep 1
 check "on: big back in place and size" "$big" "$(geo big)"
@@ -110,7 +118,7 @@ key 2000 700 F1
 check "MoveToOutput back: the size given there" "900 500" "$(size big)"
 set -- $(geo minw)
 key $(($1 + 100)) $(($2 + 100)) F1
-check "MoveToOutput: minw keeps its minimum" "1600 900" "$(size minw)"
+check "MoveToOutput: minw is not asked below its minimum" yes "$(not_below minw 1600 900)"
 check "MoveToOutput: minw's title bar at the top left" "1 57" "$(geo minw | cut -d' ' -f1-2)"
 # Moved by the user while its output was off, a window stays where it was moved, and a drag
 # back to the large output still gives it the size it had there

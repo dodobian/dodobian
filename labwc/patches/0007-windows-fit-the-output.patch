@@ -15,11 +15,10 @@ Description: A window taken to a smaller output fits it, and gets its size back
  Dragged and dropped on another output, the one under the pointer (a large
  window can still lie mostly on the output it left), or sent there by
  MoveToOutput: the window gets the size it had on that output before,
- else it is fitted to it when it is larger. Each window remembers its size
- on the last four outputs it was taken from, and on the output it was last
- resized on by hand, so a window made smaller by hand on a small monitor
- is that size there again, and its large size comes back on the large
- one. The size changes when the window is dropped, not while it is
+ else it is fitted to it when it is larger. Each window remembers the size
+ it had on the last four outputs it left, so a window made smaller by hand
+ on a small monitor is that size there again, and its large size comes
+ back on the large one. The size changes when the window is dropped, not while it is
  dragged. A window that snapped to an edge or a region is left alone.
  .
  Known limits: sizes are remembered by output name, not by monitor; a
@@ -111,7 +110,7 @@ index dcea0c0..6987a93 100644
  		/* Prevent region snapping when just moving via A-Left mousebind */
  		seat->region_prevent_snap = keyboard_get_all_modifiers(seat);
 
-@@ -329,6 +341,22 @@ interactive_finish(struct view *view)
+@@ -329,6 +341,20 @@ interactive_finish(struct view *view)
  		if (!snap_to_region(view)) {
  			snap_to_edge(view);
  		}
@@ -129,12 +128,10 @@ index dcea0c0..6987a93 100644
 +			view_set_output(view, target);
 +			view_apply_output_size(view);
 +		}
-+	} else if (server.input_mode == LAB_INPUT_STATE_RESIZE) {
-+		view_remember_output_size(view);
  	}
 
  	interactive_cancel(view);
-@@ -349,6 +377,7 @@ interactive_cancel(struct view *view)
+@@ -349,6 +375,7 @@ interactive_cancel(struct view *view)
  	}
 
  	server.grabbed_view = NULL;
