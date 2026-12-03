@@ -12,7 +12,7 @@
 #   - GTK 3 header bars are 32 px (33 with the bottom border): measured in real windows under
 #     Labwc (Debian's, headless): one with a button, a search entry and room for a subtitle, one
 #     with a subtitle shown, and the file chooser's; the subtitle shown lies whole inside its bar,
-#     and the close button is 20 px.
+#     and the close button is 20 px; a list row with a subtitle is as tall as under adw-gtk3.
 apt-get install -y -qq --no-install-recommends python3-gi gir1.2-gtk-3.0 gir1.2-gtk-4.0 libxml2-utils \
 	labwc fonts-noto-core >/dev/null
 
@@ -97,6 +97,20 @@ chooser = Gtk.FileChooserDialog(title="Open", action=Gtk.FileChooserAction.OPEN,
 chooser.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Open", Gtk.ResponseType.ACCEPT)
 chooser.show_all()
 bars.append(chooser.get_header_bar())
+# A list row with a title and a subtitle, as libhandy's action rows draw them: the squeezed
+# subtitle of header bars must not reach it
+row_window = Gtk.Window()
+listbox = Gtk.ListBox()
+row = Gtk.ListBoxRow()
+box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+for text, style in (("Title", "title"), ("~/Documents", "subtitle")):
+    label = Gtk.Label(label=text, xalign=0)
+    label.get_style_context().add_class(style)
+    box.add(label)
+row.add(box)
+listbox.add(row)
+row_window.add(listbox)
+row_window.show_all()
 
 
 def labels(widget, found):
@@ -131,19 +145,26 @@ def report():
     # The close button of the first bar
     close = [w for w in buttons(bars[0], []) if w.get_style_context().has_class("close")]
     close = close[0].get_allocated_height() if close else "missing"
-    print(" ".join(str(b.get_allocated_height()) for b in bars), where, close, flush=True)
+    print(" ".join(str(b.get_allocated_height()) for b in bars), where, close,
+          row.get_allocated_height(), flush=True)
     Gtk.main_quit()
 
 
 GLib.timeout_add(1500, report)
 Gtk.main()
 EOF
-for t in $themes; do
+measure() { # THEME: the measures, in $run/THEME
 	rc=0
-	XDG_RUNTIME_DIR="$run/xdg" WLR_BACKENDS=headless WLR_RENDERER=pixman GTK_THEME=$t LANG=C.UTF-8 \
-		timeout 60 labwc -s "sh -c 'python3 $run/bars.py > $run/$t 2>$run/$t.err; labwc --exit'" \
+	XDG_RUNTIME_DIR="$run/xdg" WLR_BACKENDS=headless WLR_RENDERER=pixman GTK_THEME=$1 LANG=C.UTF-8 \
+		timeout 60 labwc -s "sh -c 'python3 $run/bars.py > $run/$1 2>$run/$1.err; labwc --exit'" \
 		> "$run/labwc.log" 2>&1 || rc=$?
-	read -r room shown chooser subtitle close < "$run/$t" || {
+}
+# The list row under adw-gtk3 alone, which Chamarel should not change
+measure adw-gtk3
+read -r _ _ _ _ _ adw_row < "$run/adw-gtk3" || { echo "no measure under adw-gtk3 (labwc exit $rc)"; exit 1; }
+for t in $themes; do
+	measure "$t"
+	read -r room shown chooser subtitle close row < "$run/$t" || {
 		echo "$t: no measure of the header bars (labwc exit $rc)"; tail -n 5 "$run/$t.err"; exit 1; }
 	bad=
 	[ "$room" = 33 ] || bad="$bad; a header bar with room for a subtitle is $room px"
@@ -151,6 +172,7 @@ for t in $themes; do
 	[ "$chooser" = 33 ] || bad="$bad; the file chooser's header bar is $chooser px"
 	[ "$subtitle" = inside ] || bad="$bad; the subtitle shown is not whole inside its bar: $subtitle"
 	[ "$close" = 20 ] || bad="$bad; the close button is $close px, not 20"
+	[ "$row" = "$adw_row" ] || bad="$bad; a list row with a subtitle is $row px, $adw_row under adw-gtk3"
 	[ -z "$bad" ] || { echo "$t: GTK 3 title bars, 33 px expected (32 and the bottom border)$bad"; exit 1; }
 done
 echo "theme test: ok"

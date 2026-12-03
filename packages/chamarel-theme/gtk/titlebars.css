@@ -14,5 +14,7 @@ headerbar.titlebar, .titlebar:not(headerbar) { min-height: 32px; padding: 0 4px;
    ancestor reaches it, and it would make every header bar 43 px. That label is squeezed; a subtitle
    really shown in a title bar gets smaller type and sits close under the title, within the 32 px. */
 .subtitle { font-size: 0.75em; margin-top: -5px; margin-bottom: -6px; }
+/* The same class in list rows (libhandy's action rows and their like) keeps adw-gtk3's look */
+row .subtitle { margin-top: 0; margin-bottom: 0; }
 .titlebar .title { margin-top: -1px; margin-bottom: -2px; }
 .titlebar .subtitle { margin-top: -2px; margin-bottom: -1px; }
