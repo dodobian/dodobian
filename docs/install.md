@@ -130,8 +130,13 @@ sudo apt purge dodobian-desktop dodo-desktop greetd tuigreet systemd-zram-genera
 sudo apt autoremove --purge
 ```
 
-A few Debian packages come from our archive as rebuilds with our patches (their versions end in
-`+dodobian<N>`: labwc, libxfce4ui with libxfce4ui-2-0, libxfce4windowing, xfce4-panel with
-libxfce4panel-2.0-4, xfce4-whiskermenu-plugin, xfdesktop4). Remove them, or put Debian's versions back with
-`apt install <package>/forky`, **before** you remove `dodobian-archive-keyring`: without the
-archive nothing updates them.
+A few Debian packages come from our archive as rebuilds with our patches: their versions end in
+`+dodobian<N>` (labwc, libxfce4ui-2-0 and the rest of libxfce4ui, libxfce4windowing-0-0,
+xfce4-panel with libxfce4panel-2.0-4, xfce4-whiskermenu-plugin, xfdesktop4). Remove them, or put
+Debian's versions back, **before** you remove `dodobian-archive-keyring`: without the archive
+nothing updates them. This finds every one installed and asks apt for Debian's version of each:
+
+```sh
+dpkg-query -W -f='${Package} ${Version}\n' | awk '$2 ~ /\+dodobian/ { print $1 "/forky" }' |
+	xargs -r sudo apt install --allow-downgrades
+```

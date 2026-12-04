@@ -90,8 +90,8 @@ EOF
 # Stand-ins first on PATH: each records its arguments and runs the real command, except that
 # dpkg-query reports Debian's version of libxfce4ui, to see the session warn about it.
 mkdir -p "$run/stub"
-printf '#!/bin/sh\necho "$*" >> %s/systemctl.args\nexec /usr/bin/systemctl "$@"\n' "$run" > "$run/stub/systemctl"
-printf '#!/bin/sh\necho "$*" >> %s/activation.args\nexec /usr/bin/dbus-update-activation-environment "$@"\n' "$run" \
+printf '#!/bin/sh\necho "systemctl $*" >> %s/calls\nexec /usr/bin/systemctl "$@"\n' "$run" > "$run/stub/systemctl"
+printf '#!/bin/sh\necho "activation $*" >> %s/calls\nexec /usr/bin/dbus-update-activation-environment "$@"\n' "$run" \
 	> "$run/stub/dbus-update-activation-environment"
 printf '#!/bin/sh\ncase " $* " in *" libxfce4ui-2-0 "*) echo 4.20.2-2 ;; *) exec /usr/bin/dpkg-query "$@" ;; esac\n' \
 	> "$run/stub/dpkg-query"
@@ -111,9 +111,11 @@ grep -q "warning: labwc .* is not a Dodobian build" "$log"
 # own; the session hands it to the systemd units and takes it back when it ends; and it warns when
 # Debian's libxfce4ui replaces ours. That systemd then moves the programs is checked by hand.
 [ "$(cat "$run/spawn-scope")" = 1 ] || { echo "the session does not set XFCE_SPAWN_SCOPE=1"; exit 1; }
-grep -q -- '--systemd .*XFCE_SPAWN_SCOPE' "$run/activation.args" \
+grep -q '^activation --systemd .*XFCE_SPAWN_SCOPE' "$run/calls" \
 	|| { echo "the systemd units do not get XFCE_SPAWN_SCOPE"; exit 1; }
-grep -q 'unset-environment .*XFCE_SPAWN_SCOPE' "$run/systemctl.args" \
+# taken back after it was handed over (the session also clears it before it starts)
+awk '/^activation --systemd .*XFCE_SPAWN_SCOPE/ { given = NR } /^systemctl .*unset-environment .*XFCE_SPAWN_SCOPE/ { taken = NR }
+	END { exit !(given && taken > given) }' "$run/calls" \
 	|| { echo "XFCE_SPAWN_SCOPE outlives the session in systemd"; exit 1; }
 grep -q "warning: libxfce4ui-2-0 4.20.2-2 is not a Dodobian build" "$log" \
 	|| { echo "no warning when Debian's libxfce4ui replaces ours"; exit 1; }
