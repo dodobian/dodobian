@@ -134,17 +134,17 @@ A few Debian packages come from our archive as rebuilds with our patches: their 
 `+dodobian<N>` (labwc, libxfce4ui-2-0 and the rest of libxfce4ui, libxfce4windowing-0-0,
 xfce4-panel with libxfce4panel-2.0-4, xfce4-whiskermenu-plugin, xfdesktop4). Remove them, or put
 Debian's versions back, **before** you remove `dodobian-archive-keyring`: without the archive
-nothing updates them. For a while, put Debian's own versions above ours; apt then takes Debian's
-version of every rebuild still installed, and leaves alone what you have removed:
+nothing updates them. First list the ones still installed:
 
 ```sh
-printf 'Package: *\nPin: release o=Debian,n=forky\nPin-Priority: 1001\n' |
-	sudo tee /etc/apt/preferences.d/debian-first
-sudo apt update
-sudo apt full-upgrade
-sudo rm /etc/apt/preferences.d/debian-first
+dpkg-query -W -f='${db:Status-Abbrev} ${Package} ${Version}\n' | awk '$1 == "ii" && $3 ~ /\+dodobian/ { print $2 }'
 ```
 
-apt lists the packages it will downgrade before it asks: there should be only `+dodobian` ones. A
-package that also comes from another archive you added shows up there too; answer no and remove
-that archive first, or pin it the same way.
+Then ask apt for Debian's version of each package listed, with `/forky` after its name, for example:
+
+```sh
+sudo apt install --allow-downgrades libxfce4ui-2-0/forky libxfce4ui-common/forky
+```
+
+apt shows what it will downgrade or remove and asks before it does anything. If it says a package
+has no version in forky, Debian no longer ships it: remove that one with `sudo apt purge <name>`.
