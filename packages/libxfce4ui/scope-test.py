@@ -1,28 +1,29 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 The Dodobian authors
 """Checks of patch programs-start-in-a-scope-of-their-own, run by test.sh inside a headless labwc
-session with its own session bus. A stand-in systemd (fake-systemd1.py) records every
-StartTransientUnit and StopUnit call, refuses unit names systemd refuses, and answers after half a
-second. The programs started are scripts that write their pid, parent, session and where fd 0, 1
-and 2 point: "my-app" then lives a second, "quick-app" exits at once, and one with a 240-character
-name lives a second.
+session. A stand-in for systemd-run, first on PATH, records its pid and arguments, refuses unit
+names systemd refuses (longer than 255 characters, or a character outside [A-Za-z0-9:_.\\-]), and
+then becomes the program, as "systemd-run --scope" does. The systemd user manager is stood for by
+its socket, $XDG_RUNTIME_DIR/systemd/private. The programs started are scripts that write their
+pid, parent, session and where fd 0, 1 and 2 point, then live a second: "my-app", and one named
+"a" and 200 "-".
   - With XFCE_SPAWN_SCOPE=1 and child_process TRUE (the panel launchers, the applications menu,
-    Whisker): one StartTransientUnit call, unit app-xfce-my\\x2dapp-<pid>.scope (the systemd
-    convention: "-" escaped), PIDs = the program's pid, mode "fail", CollectMode
-    inactive-or-failed; the program is the launcher's child, leads a session of its own, is reaped.
-  - The same with child_process FALSE (the Places menu): also stdin, stdout and stderr on
-    /dev/null, as daemon() gave them; a program still running gets no StopUnit.
-  - A program that exited before systemd answered: its scope is stopped (StopUnit).
-  - A program with a very long name: the unit name is cut so that systemd accepts it.
-  - Without the variable: no call; with TRUE the program stays the launcher's child in its
+    Whisker): one systemd-run call, "--user --scope --quiet --collect --unit=<unit> -- <program>
+    <args>", unit app-xfce-my\\x2dapp-<8 hex digits>.scope (the systemd convention: "-"
+    escaped); the program is the launcher's child, leads a session of its own, is reaped.
+  - The same with child_process FALSE (detached callers): also stdin, stdout and stderr on
+    /dev/null, as daemon() gave them, even when the caller asks to inherit stdout and stderr.
+  - A name of 200 "-" (each one four characters escaped): the unit name is cut so that systemd
+    accepts it and the program starts.
+  - A program that is not there: xfce_spawn fails as before, and systemd-run is not called.
+  - No systemd user manager: no systemd-run, the program starts as before.
+  - Without the variable: no systemd-run; with TRUE the program stays the launcher's child in its
     session, with FALSE it is detached, as before.
-  - With systemd refusing, or with no session bus: xfce_spawn still succeeds, the program runs,
-    and a message names the failure.
 Prints one "ok"/"FAIL" line per check, then DONE.
 """
 import json
 import os
-import select
+import re
 import shutil
 import subprocess
 import sys
@@ -31,14 +32,28 @@ import time
 
 here = os.path.dirname(os.path.abspath(__file__))
 tmp = tempfile.mkdtemp()
-LONG = "a" * 240
+record = os.path.join(tmp, "systemd-run.calls")
+LONG = "a" + "-" * 200
 REPORT = 'read -r _ _ _ ppid _ sid _ < /proc/$$/stat\n' \
          'echo "$$ $ppid $sid $(readlink /proc/$$/fd/0) $(readlink /proc/$$/fd/1) $(readlink /proc/$$/fd/2)" > "$1"\n'
-for name, tail in (("my-app", "sleep 1\n"), ("quick-app", ""), (LONG, "sleep 1\n")):
+for name in ("my-app", LONG):
     with open(os.path.join(tmp, name), "w", encoding="utf-8") as f:
-        f.write("#!/bin/sh\n" + REPORT + tail)
+        f.write("#!/bin/sh\n" + REPORT + "sleep 1\n")
     os.chmod(os.path.join(tmp, name), 0o755)
-fakes = []
+os.makedirs(os.path.join(tmp, "bin"))
+with open(os.path.join(tmp, "bin", "systemd-run"), "w", encoding="utf-8") as f:
+    f.write(f'''#!/bin/sh
+{{ echo "BEGIN $$"; printf '%s\\n' "$@"; echo END; }} >> {record}
+for a; do
+\tcase $a in --unit=*) u=${{a#--unit=}}; [ ${{#u}} -le 255 ] || exit 1
+\t\tcase $u in *[!A-Za-z0-9:_.\\\\-]*) exit 1 ;; esac ;; esac
+done
+while [ "$1" != "--" ]; do shift; done
+shift
+exec "$@"
+''')
+os.chmod(os.path.join(tmp, "bin", "systemd-run"), 0o755)
+manager = os.path.join(os.environ["XDG_RUNTIME_DIR"], "systemd", "private")
 
 
 def check(what, expected, got):
@@ -47,33 +62,35 @@ def check(what, expected, got):
     print(f"ok   {what}" if good else f"FAIL {what}: expected {expected!r}, got {got!r}", flush=True)
 
 
-def fake(mode):
-    record = os.path.join(tmp, f"calls-{mode}")
-    open(record, "w").close()
-    p = subprocess.Popen([sys.executable, "-I", os.path.join(here, "fake-systemd1.py"), record, mode, "0.5"],
-                         stdout=subprocess.PIPE, text=True)
-    fakes.append(p)
-    ready, _, _ = select.select([p.stdout], [], [], 10)
-    line = p.stdout.readline().strip() if ready else ""
-    if line != "ready":
-        sys.exit(f"the stand-in systemd did not start ({line!r})")
-    return p, record
+def calls():
+    """Each systemd-run call as (pid, [arguments])."""
+    out, cur = [], None
+    if os.path.exists(record):
+        with open(record, encoding="utf-8") as f:
+            for line in f.read().splitlines():
+                if line.startswith("BEGIN "):
+                    cur = (line.split()[1], [])
+                elif line == "END" and cur:
+                    out.append(cur)
+                    cur = None
+                elif cur:
+                    cur[1].append(line)
+    return out
 
 
-def entries(record):
-    with open(record, encoding="utf-8") as f:
-        return [json.loads(line) for line in f if line.strip()]
-
-
-def spawn(child, program, env_extra, unset=()):
-    """Start PROGRAM through xfce_spawn; returns the launcher's report, the program's report
-    (pid, ppid, sid, fd0, fd1, fd2) and the launcher's stderr."""
+def spawn(child, program, env_extra, unset=(), launcher=None):
+    """Start PROGRAM through xfce_spawn (scope-spawn.py, or LAUNCHER given as PROGRAM INFO);
+    returns the launcher's report, the program's report (pid, ppid, sid, fd0, fd1, fd2), the
+    launcher's stderr and the systemd-run calls made meanwhile."""
+    before = len(calls())
     info = os.path.join(tmp, f"info-{time.monotonic_ns()}")
     env = {k: v for k, v in os.environ.items() if k not in unset}
+    env["PATH"] = os.path.join(tmp, "bin") + ":" + env.get("PATH", "/usr/bin:/bin")
     env.update(env_extra)
     with open("/etc/hostname", encoding="utf-8") as stdin:  # not /dev/null: inheriting it shows
-        r = subprocess.run([sys.executable, "-I", os.path.join(here, "scope-spawn.py"),
-                            "true" if child else "false", os.path.join(tmp, program), info],
+        cmd = [launcher] if launcher else [sys.executable, "-I", os.path.join(here, "scope-spawn.py"),
+                                           "true" if child else "false"]
+        r = subprocess.run(cmd + [os.path.join(tmp, program), info],
                            env=env, stdin=stdin, capture_output=True, text=True, timeout=30)
     result = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
     if not result:
@@ -83,84 +100,64 @@ def spawn(child, program, env_extra, unset=()):
             report = dict(zip(("pid", "ppid", "sid", "fd0", "fd1", "fd2"), f.read().split()))
     except OSError:
         report = {}
-    return result, report, r.stderr
-
-
-def new_since(record, before):
-    got = entries(record)[before:]
-    return [e for e in got if "name" in e], [e for e in got if "stop" in e]
-
-
-def unit(program, pid):
-    return f"app-xfce-{program.replace('-', chr(92) + 'x2d')}-{pid}.scope" if pid else None
+    return result, report, r.stderr, info, calls()[before:]
 
 
 try:
-    systemd, record = fake("ok")
-    for child, label in ((True, "TRUE (launchers)"), (False, "FALSE (Places)")):
-        before = len(entries(record))
-        res, rep, _ = spawn(child, "my-app", {"XFCE_SPAWN_SCOPE": "1"})
-        starts, stops = new_since(record, before)
+    os.makedirs(os.path.dirname(manager), exist_ok=True)
+    open(manager, "w").close()
+
+    for child, label in ((True, "TRUE (launchers)"), (False, "FALSE (detached)")):
+        res, rep, _, info, made = spawn(child, "my-app", {"XFCE_SPAWN_SCOPE": "1"})
         pid = rep.get("pid")
-        c = starts[0] if starts else {}
-        check(f"{label}, in a scope: one StartTransientUnit call", 1, len(starts))
-        check(f"{label}, in a scope: unit app-xfce-my\\x2dapp-<pid>.scope", unit("my-app", pid), c.get("name"))
-        check(f"{label}, in a scope: PIDs is the program's pid", [int(pid)] if pid else None,
-              c.get("props", {}).get("PIDs"))
-        check(f"{label}, in a scope: mode fail, CollectMode inactive-or-failed", ("fail", "inactive-or-failed"),
-              (c.get("mode"), c.get("props", {}).get("CollectMode")))
+        args = made[0][1] if made else []
+        unit = next((a[len("--unit="):] for a in args if a.startswith("--unit=")), "")
+        check(f"{label}, in a scope: one systemd-run call", 1, len(made))
+        check(f"{label}, in a scope: systemd-run --user --scope --quiet --collect --unit= -- program args",
+              ["--user", "--scope", "--quiet", "--collect", "--", os.path.join(tmp, "my-app"), info],
+              [a for a in args if not a.startswith("--unit=")])
+        check(f"{label}, in a scope: unit app-xfce-my\\x2dapp-<8 hex>.scope", True,
+              re.fullmatch(r"app-xfce-my\\x2dapp-[0-9a-f]{8}\.scope", unit) is not None)
         check(f"{label}, in a scope: the program is the launcher's child", str(res["me"]) if res else None,
               rep.get("ppid"))
         check(f"{label}, in a scope: the program leads a session of its own", pid, rep.get("sid"))
         check(f"{label}, in a scope: the program is reaped once it exits", "gone", res.get("state"))
-        check(f"{label}, in a scope: a program still running gets no StopUnit", 0, len(stops))
         if not child:
             check(f"{label}, in a scope: stdin, stdout, stderr on /dev/null", ("/dev/null",) * 3,
                   (rep.get("fd0"), rep.get("fd1"), rep.get("fd2")))
 
-    before = len(entries(record))
-    res, rep, _ = spawn(True, "quick-app", {"XFCE_SPAWN_SCOPE": "1"})
-    starts, stops = new_since(record, before)
-    check("a program that exited before systemd answered: its scope is stopped",
-          [unit("quick-app", rep.get("pid"))] if rep.get("pid") else None, [s["stop"] for s in stops])
+    if os.environ.get("SPAWN_INHERIT"):
+        res, rep, _, _, made = spawn(False, "my-app", {"XFCE_SPAWN_SCOPE": "1"}, launcher=os.environ["SPAWN_INHERIT"])
+        check("detached, caller asks to inherit output: started in a scope, stdout and stderr on /dev/null",
+              (True, 1, "/dev/null", "/dev/null"), (res.get("ok"), len(made), rep.get("fd1"), rep.get("fd2")))
+    else:
+        check("detached, caller asks to inherit output: the C launcher was built", True, False)
 
-    before = len(entries(record))
-    res, rep, err = spawn(True, LONG, {"XFCE_SPAWN_SCOPE": "1"})
-    starts, stops = new_since(record, before)
-    name = starts[0]["name"] if starts else ""
-    check("a 240-character program name: systemd accepts the unit name", (True, True, False),
-          (len(name) <= 255, name.startswith("app-xfce-" + "a" * 64 + "-"), "could not move" in err))
+    res, rep, err, _, made = spawn(True, LONG, {"XFCE_SPAWN_SCOPE": "1"})
+    unit = next((a[len("--unit="):] for a in (made[0][1] if made else []) if a.startswith("--unit=")), "")
+    check('a name of 200 "-": systemd accepts the unit name and the program starts', (True, True, True),
+          (0 < len(unit) <= 255, unit.startswith("app-xfce-a\\x2d"), "pid" in rep))
 
-    for child, label, detached in ((True, "TRUE", False), (False, "FALSE", True)):
-        before = len(entries(record))
-        res, rep, _ = spawn(child, "my-app", {}, unset=("XFCE_SPAWN_SCOPE",))
-        starts, stops = new_since(record, before)
-        check(f"without the variable, {label}: no StartTransientUnit call", 0, len(starts))
+    res, rep, err, _, made = spawn(True, "not-there", {"XFCE_SPAWN_SCOPE": "1"})
+    check("a program that is not there: xfce_spawn fails as before, no systemd-run", (False, 0),
+          (res.get("ok"), len(made)))
+
+    os.remove(manager)
+    res, rep, _, _, made = spawn(True, "my-app", {"XFCE_SPAWN_SCOPE": "1"})
+    check("no systemd user manager: no systemd-run, the program starts as before", (0, True),
+          (len(made), "pid" in rep and rep.get("ppid") == str(res.get("me"))))
+    open(manager, "w").close()
+
+    for child, label in ((True, "TRUE"), (False, "FALSE")):
+        res, rep, _, _, made = spawn(child, "my-app", {}, unset=("XFCE_SPAWN_SCOPE",))
+        check(f"without the variable, {label}: no systemd-run", 0, len(made))
         me = str(res["me"]) if res else None
-        if detached:
-            check("without the variable, FALSE: the program is detached as before", True,
-                  rep.get("ppid") is not None and me is not None and rep.get("ppid") != me)
-        else:
+        if child:
             check("without the variable, TRUE: the program stays the launcher's child, in its session",
                   (me, False), (rep.get("ppid"), rep.get("sid") == rep.get("pid")))
-    systemd.terminate()
-    systemd.wait()
-
-    systemd, record = fake("fail")
-    res, rep, err = spawn(True, "my-app", {"XFCE_SPAWN_SCOPE": "1"})
-    check("systemd refuses: xfce_spawn succeeds and the program runs", (True, True), (res.get("ok"), "pid" in rep))
-    check("systemd refuses: a message names the unit", True,
-          bool(rep) and f"could not move the program into {unit('my-app', rep['pid'])}" in err)
-    systemd.terminate()
-    systemd.wait()
-
-    res, rep, err = spawn(True, "my-app", {"XFCE_SPAWN_SCOPE": "1",
-                                           "DBUS_SESSION_BUS_ADDRESS": f"unix:path={tmp}/no-bus"})
-    check("no session bus: xfce_spawn succeeds and the program runs", (True, True), (res.get("ok"), "pid" in rep))
-    check("no session bus: a message says so", True, "no session bus to ask systemd for a scope" in err)
+        else:
+            check("without the variable, FALSE: the program is detached as before", True,
+                  rep.get("ppid") is not None and me is not None and rep.get("ppid") != me)
     print("DONE", flush=True)
 finally:
-    for p in fakes:
-        if p.poll() is None:
-            p.terminate()
     shutil.rmtree(tmp, ignore_errors=True)

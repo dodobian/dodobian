@@ -5,38 +5,48 @@ Description: programs start in a systemd scope of their own
  panel is restarted or crashes, systemd stops its service and every program
  started from the panel goes with it: the browser, the messenger, the terminal.
  .
- GNOME Shell and KDE move each launched program into a transient scope of its
- own (app-<launcher>-<name>-<pid>.scope, through StartTransientUnit on the
- systemd user manager). With XFCE_SPAWN_SCOPE=1 in the environment, xfce_spawn
- does the same: the program is no longer daemonized, so the pid handed to
- systemd stays the program's; it leaves the launcher's session with setsid();
- its stdin is /dev/null (GLib's default) and, when it was to be detached, its
- output too, as daemon() made them; the child watch that was already there
- reaps it. The name follows the systemd convention for desktops ("-" escaped as
- \x2d, at most 64 characters of the program's file name). A program that exits
- before systemd has moved it would leave a scope that never empties: that
- scope is stopped. Failures are reported with g_message and the program runs
- on in the launcher's group. Without the variable nothing changes.
+ GNOME Shell and KDE put each launched program into a transient scope of its
+ own (app-<launcher>-<name>-<id>.scope), and uwsm does it with "systemd-run
+ --user --scope". With XFCE_SPAWN_SCOPE=1 in the environment, xfce_spawn starts
+ the program the uwsm way: through systemd-run, which creates the scope for
+ itself and then becomes the program, with the same pid. So the program never
+ runs, nor starts children, outside its scope, no scope is left empty, and it
+ stays the launcher's child, reaped by the child watch that was already there.
+ It is not daemonized: it leaves the launcher's session with setsid(); its stdin
+ is /dev/null (GLib's default) and, when it was to be detached, its output too,
+ as daemon() made them. The unit name follows the systemd convention for
+ desktops ("-" escaped as \x2d, the program's part cut at 100 characters, a
+ random tail). Without the variable, without a systemd user manager (its
+ socket in $XDG_RUNTIME_DIR), without systemd-run, or for a program that is not
+ there (so that the launch still fails as before), nothing changes.
  .
- Known limits: a program that starts children before systemd has moved it
- leaves those children behind (GNOME has the same race); the variable applies
- to every caller of xfce_spawn in the session, not only the panel; programs
- opened through GIO (g_app_info_launch: the Places menu opening a folder or
- file, "Open With" on the desktop) do not go through xfce_spawn.
+ Why not move the program after it has started (GNOME): it can exit, or start
+ children, before systemd moves it, leaving an empty scope or children in the
+ launcher's group. Why not make the child wait before exec (KDE's scope mode):
+ g_spawn_async waits for the exec itself, so the two wait for each other.
+ .
+ Known limits: if systemd refuses the scope, the launch has already been
+ reported a success and the program does not start; the variable applies to
+ every caller of xfce_spawn in the session, not only the panel; programs opened
+ through GIO (g_app_info_launch: the Places menu opening a folder or file, "Open
+ With" on the desktop) do not go through xfce_spawn.
 Author: The Dodobian authors
 Forwarded: not-yet
 Last-Update: 2026-12-04
 ---
 --- a/libxfce4ui/xfce-spawn.c
 +++ b/libxfce4ui/xfce-spawn.c
-@@ -247,6 +247,170 @@
+@@ -247,6 +247,119 @@
  
  
  
-+/* With XFCE_SPAWN_SCOPE=1 in the environment, each program is moved into a systemd scope of its
-+ * own (app-xfce-<name>-<pid>.scope) right after it starts, as GNOME Shell and KDE do: it stops
-+ * being a member of the launcher's service, so restarting or losing the panel no longer takes the
-+ * programs started from it along. Without the variable, nothing changes. */
++/* With XFCE_SPAWN_SCOPE=1 in the environment, each program is started in a systemd scope of its
++ * own (app-xfce-<name>-<random>.scope), as GNOME Shell, KDE and uwsm do: it stops being a member of
++ * the launcher's service, so restarting or losing the panel no longer takes the programs started
++ * from it along. It is started through "systemd-run --user --scope", which creates the scope for
++ * itself and then becomes the program (same pid, still the launcher's child): the program never
++ * runs, nor starts children, outside its scope, and no scope is left empty. Without the variable,
++ * or without a systemd user manager, nothing changes. */
 +static gboolean
 +xfce_spawn_scope_wanted (void)
 +{
@@ -45,8 +55,7 @@ Last-Update: 2026-12-04
 +
 +
 +
-+/* In a scope, the program is not daemonized (its pid must stay the one systemd is given), but it
-+ * still leaves the launcher's session, as daemon() made it do */
++/* The program in a scope leaves the launcher's session, as daemon() made it do */
 +static void
 +scope_process_call (gpointer _unused)
 +{
@@ -55,144 +64,91 @@ Last-Update: 2026-12-04
 +
 +
 +
-+/* app-xfce-<name>-<pid>.scope, as the systemd convention for desktops has it: the name is the
++/* app-xfce-<name>-<random>.scope, as the systemd convention for desktops has it: the name is the
 + * program's file name, its "-" escaped as \x2d (so tools that read an application id back from the
 + * scope, such as the portals, get "firefox-esr", not "firefox_esr"), any other character a unit
-+ * name does not allow turned into "_", and at most 64 characters of it kept (a unit name may not
-+ * be longer than 255) */
++ * name does not allow turned into "_", and cut so that this part stays within 100 characters (a
++ * unit name may not be longer than 255) */
 +static gchar *
-+xfce_spawn_scope_name (const gchar *program,
-+                       GPid pid)
++xfce_spawn_scope_name (const gchar *program)
 +{
 +  gchar *base = g_path_get_basename (program);
 +  GString *name = g_string_new ("app-xfce-");
-+  guint n = 0;
++  const gsize prefix = name->len;
 +
-+  for (const gchar *c = base; *c != '\0' && n < 64; c++, n++)
++  for (const gchar *c = base; *c != '\0'; c++)
 +    {
 +      if (*c == '-')
-+        g_string_append (name, "\\x2d");
-+      else if (g_ascii_isalnum (*c) || *c == '_' || *c == '.' || *c == ':')
-+        g_string_append_c (name, *c);
++        {
++          if (name->len + 4 > prefix + 100)
++            break;
++          g_string_append (name, "\\x2d");
++        }
 +      else
-+        g_string_append_c (name, '_');
++        {
++          if (name->len + 1 > prefix + 100)
++            break;
++          g_string_append_c (name, g_ascii_isalnum (*c) || *c == '_' || *c == '.' || *c == ':' ? *c : '_');
++        }
 +    }
-+  g_string_append_printf (name, "-%d.scope", (int) pid);
++  g_string_append_printf (name, "-%08x.scope", g_random_int ());
 +  g_free (base);
 +  return g_string_free (name, FALSE);
 +}
 +
 +
 +
-+/* Whether the program has already exited: its pid is gone, or it is a zombie we have not reaped */
-+static gboolean
-+xfce_spawn_program_ended (GPid pid)
++/* The command line that starts ARGV in a scope of its own, or NULL to start it as before: no
++ * systemd user manager, no systemd-run, or a program that is not there (then g_spawn_async reports
++ * it as it always did, instead of systemd-run failing after the launch has been called a success) */
++static gchar **
++xfce_spawn_scope_argv (gchar **argv,
++                       GSpawnFlags flags)
 +{
-+  gchar *path = g_strdup_printf ("/proc/%d/stat", (int) pid);
-+  gchar *contents = NULL;
-+  gboolean ended = TRUE;
-+  const gchar *paren;
++  const gchar *runtime_dir = g_getenv ("XDG_RUNTIME_DIR");
++  gchar *manager, *systemd_run, *program, *name;
++  gchar **scope_argv;
++  guint n, i;
 +
-+  if (g_file_get_contents (path, &contents, NULL, NULL))
++  if (argv == NULL || argv[0] == NULL || runtime_dir == NULL
++      || (flags & G_SPAWN_FILE_AND_ARGV_ZERO) != 0)
++    return NULL;
++
++  manager = g_build_filename (runtime_dir, "systemd", "private", NULL);
++  if (!g_file_test (manager, G_FILE_TEST_EXISTS))
 +    {
-+      paren = strrchr (contents, ')');
-+      ended = paren != NULL && paren[1] == ' ' && paren[2] == 'Z';
++      g_free (manager);
++      return NULL;
 +    }
-+  g_free (contents);
-+  g_free (path);
-+  return ended;
-+}
++  g_free (manager);
 +
-+
-+
-+typedef struct
-+{
-+  gchar *name;
-+  GPid pid;
-+} XfceSpawnScope;
-+
-+
-+
-+static void
-+xfce_spawn_scope_started (GObject *source,
-+                          GAsyncResult *result,
-+                          gpointer user_data)
-+{
-+  XfceSpawnScope *scope = user_data;
-+  GError *error = NULL;
-+  GVariant *reply;
-+
-+  reply = g_dbus_connection_call_finish (G_DBUS_CONNECTION (source), result, &error);
-+  if (reply != NULL)
-+    {
-+      g_variant_unref (reply);
-+      /* A program that exited before systemd moved it leaves a scope that never empties, so it
-+       * would stay until the session ends: stop it */
-+      if (xfce_spawn_program_ended (scope->pid))
-+        g_dbus_connection_call (G_DBUS_CONNECTION (source),
-+                                "org.freedesktop.systemd1",
-+                                "/org/freedesktop/systemd1",
-+                                "org.freedesktop.systemd1.Manager",
-+                                "StopUnit",
-+                                g_variant_new ("(ss)", scope->name, "fail"),
-+                                G_VARIANT_TYPE ("(o)"),
-+                                G_DBUS_CALL_FLAGS_NONE,
-+                                -1, NULL, NULL, NULL);
-+    }
++  if (strchr (argv[0], '/') != NULL)
++    program = g_file_test (argv[0], G_FILE_TEST_IS_EXECUTABLE) ? g_strdup (argv[0]) : NULL;
 +  else
++    program = (flags & G_SPAWN_SEARCH_PATH) != 0 ? g_find_program_in_path (argv[0]) : NULL;
++  systemd_run = g_find_program_in_path ("systemd-run");
++  if (program == NULL || systemd_run == NULL)
 +    {
-+      g_message ("xfce_spawn: could not move the program into %s: %s", scope->name, error->message);
-+      g_error_free (error);
-+    }
-+  g_free (scope->name);
-+  g_slice_free (XfceSpawnScope, scope);
-+}
-+
-+
-+
-+static void
-+xfce_spawn_move_to_scope (const gchar *program,
-+                          GPid pid)
-+{
-+  GDBusConnection *bus;
-+  GVariantBuilder properties;
-+  GVariantBuilder pids;
-+  GError *error = NULL;
-+  XfceSpawnScope *scope;
-+
-+  bus = g_bus_get_sync (G_BUS_TYPE_SESSION, NULL, &error);
-+  if (bus == NULL)
-+    {
-+      g_message ("xfce_spawn: no session bus to ask systemd for a scope: %s", error->message);
-+      g_error_free (error);
-+      return;
++      g_free (program);
++      g_free (systemd_run);
++      return NULL;
 +    }
 +
-+  scope = g_slice_new (XfceSpawnScope);
-+  scope->name = xfce_spawn_scope_name (program, pid);
-+  scope->pid = pid;
-+
-+  g_variant_builder_init (&pids, G_VARIANT_TYPE ("au"));
-+  g_variant_builder_add (&pids, "u", (guint32) pid);
-+  g_variant_builder_init (&properties, G_VARIANT_TYPE ("a(sv)"));
-+  g_variant_builder_add (&properties, "(sv)", "PIDs", g_variant_builder_end (&pids));
-+  g_variant_builder_add (&properties, "(sv)", "CollectMode", g_variant_new_string ("inactive-or-failed"));
-+
-+  g_dbus_connection_call (bus,
-+                          "org.freedesktop.systemd1",
-+                          "/org/freedesktop/systemd1",
-+                          "org.freedesktop.systemd1.Manager",
-+                          "StartTransientUnit",
-+                          g_variant_new ("(ss@a(sv)@a(sa(sv)))", scope->name, "fail",
-+                                         g_variant_builder_end (&properties),
-+                                         g_variant_new_array (G_VARIANT_TYPE ("(sa(sv))"), NULL, 0)),
-+                          G_VARIANT_TYPE ("(o)"),
-+                          G_DBUS_CALL_FLAGS_NONE,
-+                          -1,
-+                          NULL,
-+                          xfce_spawn_scope_started,
-+                          scope);
-+  g_object_unref (bus);
++  name = xfce_spawn_scope_name (argv[0]);
++  n = g_strv_length (argv);
++  scope_argv = g_new0 (gchar *, n + 8);
++  scope_argv[0] = systemd_run;
++  scope_argv[1] = g_strdup ("--user");
++  scope_argv[2] = g_strdup ("--scope");
++  scope_argv[3] = g_strdup ("--quiet");
++  scope_argv[4] = g_strdup ("--collect");
++  scope_argv[5] = g_strconcat ("--unit=", name, NULL);
++  scope_argv[6] = g_strdup ("--");
++  for (i = 0; i < n; i++)
++    scope_argv[7 + i] = g_strdup (argv[i]);
++  g_free (program);
++  g_free (name);
++  return scope_argv;
 +}
 +
 +
@@ -200,38 +156,38 @@ Last-Update: 2026-12-04
  /* Called by g_spawn_async before execv() is run in the new child process
   * Used if child_process is set to FALSE in xfce_spawn_process */
  static void
-@@ -282,6 +446,7 @@
+@@ -282,6 +395,7 @@
    gchar *display_name;
    GPid pid;
    XfceSpawnData *spawn_data;
-+  gboolean in_scope;
++  gchar **scope_argv = NULL;
  #ifdef HAVE_LIBSTARTUP_NOTIFICATION
    SnLauncherContext *sn_launcher = NULL;
    SnDisplay *sn_display = NULL;
-@@ -390,15 +555,24 @@
+@@ -390,12 +504,24 @@
        working_directory = NULL;
      }
  
--  /* try to spawn the new process */
-+  /* try to spawn the new process; a program that goes into a scope of its own stays our child,
-+   * reaped by the child watch below (its stdin is /dev/null, GLib's default, as with daemon(); its
-+   * output too when it was to be detached) */
-+  in_scope = xfce_spawn_scope_wanted ();
-+  /* a detached program had its output sent to /dev/null by daemon(); keep it so */
-+  if (in_scope && !child_process)
-+    flags |= G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL;
-   succeed = g_spawn_async (working_directory, argv, cenvp, flags,
++  /* a program that goes into a scope of its own is started through systemd-run, which becomes
++   * it: it stays our child, reaped by the child watch below; its stdin is /dev/null (GLib's
++   * default) and, when it was to be detached, its output too, as with daemon() */
++  if (xfce_spawn_scope_wanted ())
++    scope_argv = xfce_spawn_scope_argv (argv, flags);
++  if (scope_argv != NULL && !child_process)
++    {
++      flags &= ~(G_SPAWN_CHILD_INHERITS_STDOUT | G_SPAWN_CHILD_INHERITS_STDERR);
++      flags |= G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL;
++    }
++
+   /* try to spawn the new process */
+-  succeed = g_spawn_async (working_directory, argv, cenvp, flags,
 -                           child_process ? NULL : background_process_call,
-+                           in_scope ? scope_process_call : child_process ? NULL : background_process_call,
++  succeed = g_spawn_async (working_directory, scope_argv != NULL ? scope_argv : argv, cenvp, flags,
++                           scope_argv != NULL ? scope_process_call : child_process ? NULL : background_process_call,
                             NULL, &pid, error);
  
    g_strfreev (cenvp);
++  g_strfreev (scope_argv);
  
    if (G_LIKELY (succeed))
      {
-+      if (in_scope)
-+        xfce_spawn_move_to_scope (argv[0], pid);
-+
-       /* setup data to watch the child */
-       spawn_data = g_slice_new0 (XfceSpawnData);
-       spawn_data->pid = pid;
