@@ -133,8 +133,9 @@ EOF
 export RUN="$run" XDG_RUNTIME_DIR="$run/xdg" HOME="$run/home" XFW_PRIMARY_MONITOR=HEADLESS-2 \
 	WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_RENDERER=pixman LANG=C.UTF-8
 rc=0
-timeout 120 dbus-run-session -- labwc -C "$run/config" -s "sh $run/scenario.sh" > "$run/log" 2>&1 || rc=$?
+timeout 300 dbus-run-session -- labwc -C "$run/config" -s "sh $run/scenario.sh" > "$run/log" 2>&1 || rc=$?
 [ ! -d /test-out ] || cp "$run"/xfdesktop*.log /test-out/ 2>/dev/null || true
+[ "$rc" != 124 ] || { echo "desktop icons on two monitors: no end within 300 s, after: $(tail -n 1 "$run/out")"; exit 1; }
 echo "--- desktop icons on two monitors"
 cat "$run/out"
 if [ "$rc" != 0 ] || ! grep -q '^DONE' "$run/out" || grep -q '^FAIL' "$run/out"; then

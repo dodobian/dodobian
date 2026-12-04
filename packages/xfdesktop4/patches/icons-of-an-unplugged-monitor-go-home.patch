@@ -11,21 +11,24 @@ Description: icons of an unplugged monitor go back to it when it returns
  When a monitor goes away while xfdesktop runs, its layout is remembered as
  lost until the monitor returns, with the icons that had a place in it and in
  no layout of a monitor still connected: they are away from home. The lost
- layout stays as it was: xfdesktop's clearing of an icon from layouts of the
- same or a higher level leaves it alone. An icon away from home is placed on
- the monitor left as usual, so that its desktop keeps it in place (refusing
- that place made the desktop place it again and again, without end), but that
- place is never saved to disk, and it is taken back when the icon's monitor
- returns: then the icon has a place in its own layout only and goes home. A
- change made to it in the meantime (moving it by hand) is not kept. An icon
- once moved from one monitor to another keeps a place in both layouts
- (xfdesktop removes it from layouts of the same or a higher level only): it
- lives on the one still here, is not away, and its moves are saved.
+ layout stays as it was: nothing is written into it (its desktop is gone, but
+ a drop or a new file on it racing the unplug could still write there), and
+ xfdesktop's clearing of an icon from layouts of the same or a higher level
+ leaves it alone. An icon away from home is placed on the monitor left as
+ usual, so that its desktop keeps it in place (refusing that place made the
+ desktop place it again and again, without end), but that place is never saved
+ to disk, and it is taken back when the icon's monitor returns: then the icon
+ has a place in its own layout only and goes home. A change made to it in the
+ meantime (moving it by hand) is not kept. An icon once moved from one monitor
+ to another keeps a place in both layouts (xfdesktop removes it from layouts
+ of the same or a higher level only): it lives on the one still here, is not
+ away, and its moves are saved.
  .
  Known limits: a monitor missing when xfdesktop starts is not lost in this
  sense; an icon away from home whose monitor does not come back before
  xfdesktop quits, or comes back on another connector, is placed afresh at the
- next start.
+ next start; with three monitors or more, an icon away from home placed on one
+ monitor left and then moved to another keeps its place on the first, saved.
 Author: The Dodobian authors
 Forwarded: no
 Last-Update: 2026-12-04
@@ -111,7 +114,21 @@ index f2d0616..a66c769 100644
  gboolean
  xfdesktop_icon_position_configs_lookup(XfdesktopIconPositionConfigs *configs,
                                         const gchar *icon_id,
-@@ -1227,7 +1276,9 @@ xfdesktop_icon_position_configs_set_icon_position(XfdesktopIconPositionConfigs *
+@@ -1215,6 +1264,13 @@ xfdesktop_icon_position_configs_set_icon_position(XfdesktopIconPositionConfigs *
+     g_return_if_fail(config != NULL);
+     g_return_if_fail(identifier != NULL);
+
++    // The layout of a monitor that went away stays as it was. Its desktop is gone, but a drop or a
++    // new file on it racing the unplug could still write here, and the icon would lose its home.
++    if (g_hash_table_contains(configs->lost_configs, config)) {
++        DBG("not changing the layout of a monitor that is away");
++        return;
++    }
++
+     XfdesktopIconPosition *position = g_hash_table_lookup(config->icon_positions, identifier);
+     if (position == NULL) {
+         position = g_new0(XfdesktopIconPosition, 1);
+@@ -1227,7 +1283,9 @@ xfdesktop_icon_position_configs_set_icon_position(XfdesktopIconPositionConfigs *
 
      for (GList *l = configs->configs; l != NULL; l = l->next) {
          XfdesktopIconPositionConfig *a_config = l->data;
@@ -122,7 +139,7 @@ index f2d0616..a66c769 100644
              DBG("removing icon from higher or equal prio config");
              // XXX: Do we want to do this for all configs, or only assigned
              // configs?  I could make an argument either way.
-@@ -1235,6 +1286,13 @@ xfdesktop_icon_position_configs_set_icon_position(XfdesktopIconPositionConfigs *
+@@ -1235,6 +1293,13 @@ xfdesktop_icon_position_configs_set_icon_position(XfdesktopIconPositionConfigs *
          }
      }
 
@@ -136,7 +153,7 @@ index f2d0616..a66c769 100644
      schedule_save(configs);
  }
 
-@@ -1349,6 +1407,12 @@ xfdesktop_icon_position_configs_assign_monitor(XfdesktopIconPositionConfigs *con
+@@ -1349,6 +1414,12 @@ xfdesktop_icon_position_configs_assign_monitor(XfdesktopIconPositionConfigs *con
          configs->configs = g_list_insert_sorted(configs->configs, config, compare_configs_by_level);
      }
      g_hash_table_insert(configs->config_to_monitor, config, monitor);
@@ -149,7 +166,7 @@ index f2d0616..a66c769 100644
 
      schedule_save(configs);
  }
-@@ -1361,10 +1425,30 @@ xfdesktop_icon_position_configs_unassign_monitor(XfdesktopIconPositionConfigs *c
+@@ -1361,10 +1432,30 @@ xfdesktop_icon_position_configs_unassign_monitor(XfdesktopIconPositionConfigs *c
      GHashTableIter iter;
      g_hash_table_iter_init(&iter, configs->config_to_monitor);
 
@@ -181,7 +198,7 @@ index f2d0616..a66c769 100644
              break;
          }
      }
-@@ -1376,6 +1460,15 @@ xfdesktop_icon_position_configs_delete_config(XfdesktopIconPositionConfigs *conf
+@@ -1376,6 +1467,15 @@ xfdesktop_icon_position_configs_delete_config(XfdesktopIconPositionConfigs *conf
      g_return_if_fail(config != NULL);
 
      g_hash_table_remove(configs->config_to_monitor, config);
@@ -197,7 +214,7 @@ index f2d0616..a66c769 100644
      configs->configs = g_list_remove(configs->configs, config);
 
      xfdesktop_icon_position_config_free(config);
-@@ -1404,6 +1497,8 @@ xfdesktop_icon_position_configs_free(XfdesktopIconPositionConfigs *configs) {
+@@ -1404,6 +1504,8 @@ xfdesktop_icon_position_configs_free(XfdesktopIconPositionConfigs *configs) {
          }
 
          g_hash_table_destroy(configs->config_to_monitor);
