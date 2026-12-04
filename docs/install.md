@@ -134,9 +134,17 @@ A few Debian packages come from our archive as rebuilds with our patches: their 
 `+dodobian<N>` (labwc, libxfce4ui-2-0 and the rest of libxfce4ui, libxfce4windowing-0-0,
 xfce4-panel with libxfce4panel-2.0-4, xfce4-whiskermenu-plugin, xfdesktop4). Remove them, or put
 Debian's versions back, **before** you remove `dodobian-archive-keyring`: without the archive
-nothing updates them. This finds every one installed and asks apt for Debian's version of each:
+nothing updates them. For a while, put Debian's own versions above ours; apt then takes Debian's
+version of every rebuild still installed, and leaves alone what you have removed:
 
 ```sh
-dpkg-query -W -f='${Package} ${Version}\n' | awk '$2 ~ /\+dodobian/ { print $1 "/forky" }' |
-	xargs -r sudo apt install --allow-downgrades
+printf 'Package: *\nPin: release o=Debian,n=forky\nPin-Priority: 1001\n' |
+	sudo tee /etc/apt/preferences.d/debian-first
+sudo apt update
+sudo apt full-upgrade
+sudo rm /etc/apt/preferences.d/debian-first
 ```
+
+apt lists the packages it will downgrade before it asks: there should be only `+dodobian` ones. A
+package that also comes from another archive you added shows up there too; answer no and remove
+that archive first, or pin it the same way.
