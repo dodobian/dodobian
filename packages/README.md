@@ -8,6 +8,7 @@ Sources of our Debian packages. Configs ship as `.deb`, so `apt upgrade` updates
 | `chamarel-theme` | all | Chamarel, the visual style of the Dodo desktop, in variants Chamarel, Chamarel-Night and Chamarel-Day: builds `chamarel-gtk-theme` (GTK 3 and GTK 4) and `chamarel-labwc-theme` (window frames, menus, OSDs), installable on their own |
 | `dodo-theme` | all | The Dodo look: depends on the Chamarel packages and the Bibata cursors; ships the wallpaper, the marks for the panel, the terminal colours and a Waybar style |
 | `libxfce4windowing` | any | Debian's package rebuilt with our patches: the session can name the primary monitor (`XFW_PRIMARY_MONITOR`) |
+| `libxfce4ui` | any | Debian's package rebuilt with our patches: with `XFCE_SPAWN_SCOPE=1`, a program started through `xfce_spawn` (panel launchers, the applications menu, Whisker) goes into a systemd scope of its own, so restarting the panel does not close it |
 | `xfce4-whiskermenu-plugin` | any | Debian's package rebuilt with our patch: with a menu on every monitor, each menu shows only the session buttons its settings name |
 | `xfce4-panel` | any | Debian's package rebuilt with our patch: the Places menu and the panel's own menu are attached to the panel, so the theme gives them the panel's colours |
 | `xfdesktop4` | any | Debian's package rebuilt with an upstream fix from xfdesktop 4.21 (the wallpaper settings name monitors by connector, as the desktop does, so they work under labwc) and our patch (a new wallpaper reaches every monitor at once) |

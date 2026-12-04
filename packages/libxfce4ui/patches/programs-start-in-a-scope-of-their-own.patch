@@ -1,0 +1,170 @@
+Description: programs start in a systemd scope of their own
+ A program started through xfce_spawn (panel launchers, the applications menu,
+ Whisker, the desktop) stays a child of the process that launched it, in the
+ control group of that process's systemd service. When the panel is restarted
+ or crashes, systemd stops its service and every program started from the
+ panel goes with it: the browser, the messenger, the terminal.
+ .
+ GNOME Shell and KDE move each launched program into a transient scope of its
+ own (app-<launcher>-<name>-<pid>.scope, through StartTransientUnit on the
+ systemd user manager). With XFCE_SPAWN_SCOPE=1 in the environment, xfce_spawn
+ does the same: the program is no longer daemonized, so the pid handed to
+ systemd stays the program's; it leaves the launcher's session with setsid()
+ and its stdin stays /dev/null (GLib's default); the child watch that was
+ already there reaps it. Without the variable nothing changes.
+ .
+ Known limit: a program that starts children before systemd has moved it
+ leaves those children behind; GNOME has the same race.
+Author: The Dodobian authors
+Forwarded: not-yet
+Last-Update: 2026-12-04
+---
+--- a/libxfce4ui/xfce-spawn.c
++++ b/libxfce4ui/xfce-spawn.c
+@@ -247,6 +247,115 @@
+ 
+ 
+ 
++/* With XFCE_SPAWN_SCOPE=1 in the environment, each program is moved into a systemd scope of its
++ * own (app-xfce-<name>-<pid>.scope) right after it starts, as GNOME Shell and KDE do: it stops
++ * being a member of the launcher's service, so restarting or losing the panel no longer takes the
++ * programs started from it along. Without the variable, nothing changes. */
++static gboolean
++xfce_spawn_scope_wanted (void)
++{
++  return g_strcmp0 (g_getenv ("XFCE_SPAWN_SCOPE"), "1") == 0;
++}
++
++
++
++/* In a scope, the program is not daemonized (its pid must stay the one systemd is given), but it
++ * still leaves the launcher's session, as daemon() made it do */
++static void
++scope_process_call (gpointer _unused)
++{
++  setsid ();
++}
++
++
++
++/* app-xfce-<name>-<pid>.scope: the name is the program's file name with every character systemd
++ * or the name's own separators do not allow ("-" among them) turned into "_" */
++static gchar *
++xfce_spawn_scope_name (const gchar *program,
++                       GPid pid)
++{
++  gchar *base = g_path_get_basename (program);
++  gchar *name;
++
++  for (gchar *c = base; *c != '\0'; c++)
++    if (!g_ascii_isalnum (*c) && *c != '_' && *c != '.' && *c != ':')
++      *c = '_';
++
++  name = g_strdup_printf ("app-xfce-%s-%d.scope", base, (int) pid);
++  g_free (base);
++  return name;
++}
++
++
++
++static void
++xfce_spawn_scope_started (GObject *source,
++                          GAsyncResult *result,
++                          gpointer user_data)
++{
++  gchar *name = user_data;
++  GError *error = NULL;
++  GVariant *reply;
++
++  reply = g_dbus_connection_call_finish (G_DBUS_CONNECTION (source), result, &error);
++  if (reply != NULL)
++    g_variant_unref (reply);
++  else
++    {
++      g_warning ("xfce_spawn: could not move the program into %s: %s", name, error->message);
++      g_error_free (error);
++    }
++  g_free (name);
++}
++
++
++
++static void
++xfce_spawn_move_to_scope (const gchar *program,
++                          GPid pid)
++{
++  GDBusConnection *bus;
++  GVariantBuilder properties;
++  GVariantBuilder pids;
++  GError *error = NULL;
++  gchar *name;
++
++  bus = g_bus_get_sync (G_BUS_TYPE_SESSION, NULL, &error);
++  if (bus == NULL)
++    {
++      g_warning ("xfce_spawn: no session bus to ask systemd for a scope: %s", error->message);
++      g_error_free (error);
++      return;
++    }
++
++  name = xfce_spawn_scope_name (program, pid);
++
++  g_variant_builder_init (&pids, G_VARIANT_TYPE ("au"));
++  g_variant_builder_add (&pids, "u", (guint32) pid);
++  g_variant_builder_init (&properties, G_VARIANT_TYPE ("a(sv)"));
++  g_variant_builder_add (&properties, "(sv)", "PIDs", g_variant_builder_end (&pids));
++  g_variant_builder_add (&properties, "(sv)", "CollectMode", g_variant_new_string ("inactive-or-failed"));
++
++  g_dbus_connection_call (bus,
++                          "org.freedesktop.systemd1",
++                          "/org/freedesktop/systemd1",
++                          "org.freedesktop.systemd1.Manager",
++                          "StartTransientUnit",
++                          g_variant_new ("(ss@a(sv)@a(sa(sv)))", name, "fail",
++                                         g_variant_builder_end (&properties),
++                                         g_variant_new_array (G_VARIANT_TYPE ("(sa(sv))"), NULL, 0)),
++                          G_VARIANT_TYPE ("(o)"),
++                          G_DBUS_CALL_FLAGS_NONE,
++                          -1,
++                          NULL,
++                          xfce_spawn_scope_started,
++                          name);
++  g_object_unref (bus);
++}
++
++
++
+ /* Called by g_spawn_async before execv() is run in the new child process
+  * Used if child_process is set to FALSE in xfce_spawn_process */
+ static void
+@@ -282,6 +391,7 @@
+   gchar *display_name;
+   GPid pid;
+   XfceSpawnData *spawn_data;
++  gboolean in_scope;
+ #ifdef HAVE_LIBSTARTUP_NOTIFICATION
+   SnLauncherContext *sn_launcher = NULL;
+   SnDisplay *sn_display = NULL;
+@@ -390,15 +500,20 @@
+       working_directory = NULL;
+     }
+ 
+-  /* try to spawn the new process */
++  /* try to spawn the new process; a program that goes into a scope of its own stays our child,
++   * reaped by the child watch below (its stdin is /dev/null, GLib's default, as with daemon()) */
++  in_scope = xfce_spawn_scope_wanted ();
+   succeed = g_spawn_async (working_directory, argv, cenvp, flags,
+-                           child_process ? NULL : background_process_call,
++                           in_scope ? scope_process_call : child_process ? NULL : background_process_call,
+                            NULL, &pid, error);
+ 
+   g_strfreev (cenvp);
+ 
+   if (G_LIKELY (succeed))
+     {
++      if (in_scope)
++        xfce_spawn_move_to_scope (argv[0], pid);
++
+       /* setup data to watch the child */
+       spawn_data = g_slice_new0 (XfceSpawnData);
+       spawn_data->pid = pid;

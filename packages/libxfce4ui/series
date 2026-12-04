@@ -1,0 +1,2 @@
+# Patches added on top of the Debian package, in order. One file per patch, each with a "why" header.
+programs-start-in-a-scope-of-their-own.patch
