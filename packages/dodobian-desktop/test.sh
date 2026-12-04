@@ -121,6 +121,7 @@ density() { # [USER.JS LINE]
 	ff=$!
 	rc=0; timeout 120 python3 -I /pkg/firefox-density.py > "$tmp/density" 2>&1 || rc=$?
 	wait "$ff" || true
+	[ "$rc" != 124 ] || { cat "$tmp/density" "$p.log" >&2; fail "Firefox did not answer over Marionette within 120 s"; }
 	[ "$rc" = 0 ] || { cat "$tmp/density" "$p.log" >&2; fail "could not ask Firefox for its density"; }
 	cat "$tmp/density"
 }
