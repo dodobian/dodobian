@@ -131,7 +131,7 @@ sudo apt autoremove --purge
 ```
 
 A few Debian packages come from our archive as rebuilds with our patches (their versions end in
-`+dodobian<N>`: labwc, libxfce4windowing, xfce4-panel with libxfce4panel-2.0-4,
-xfce4-whiskermenu-plugin, xfdesktop4). Remove them, or put Debian's versions back with
+`+dodobian<N>`: labwc, libxfce4ui with libxfce4ui-2-0, libxfce4windowing, xfce4-panel with
+libxfce4panel-2.0-4, xfce4-whiskermenu-plugin, xfdesktop4). Remove them, or put Debian's versions back with
 `apt install <package>/forky`, **before** you remove `dodobian-archive-keyring`: without the
 archive nothing updates them.

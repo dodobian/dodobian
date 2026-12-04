@@ -31,7 +31,9 @@
 #     honours the binding is checked by hand);
 #   - Super+Shift+number and Super+Shift+arrow send a window to another desktop and follow it;
 #   - programs the session starts see XFCE_SPAWN_SCOPE=1 (our libxfce4ui then gives each program
-#     started from the panel a systemd scope of its own; the units' copy is checked by hand);
+#     started from the panel a systemd scope of its own), the session hands it to the systemd
+#     units and takes it back at the end, and warns when Debian's libxfce4ui replaces ours (seen
+#     through stand-ins for systemctl, dbus-update-activation-environment and dpkg-query);
 #   - the lock script: it leaves an existing lock alone, locks over a stale marker, waits for a
 #     gtklock that has not locked yet,
 #     returns only once gtklock has locked, and
@@ -85,9 +87,19 @@ pkill -x gtklock
 labwc --exit
 EOF
 
+# Stand-ins first on PATH: each records its arguments and runs the real command, except that
+# dpkg-query reports Debian's version of libxfce4ui, to see the session warn about it.
+mkdir -p "$run/stub"
+printf '#!/bin/sh\necho "$*" >> %s/systemctl.args\nexec /usr/bin/systemctl "$@"\n' "$run" > "$run/stub/systemctl"
+printf '#!/bin/sh\necho "$*" >> %s/activation.args\nexec /usr/bin/dbus-update-activation-environment "$@"\n' "$run" \
+	> "$run/stub/dbus-update-activation-environment"
+printf '#!/bin/sh\ncase " $* " in *" libxfce4ui-2-0 "*) echo 4.20.2-2 ;; *) exec /usr/bin/dpkg-query "$@" ;; esac\n' \
+	> "$run/stub/dpkg-query"
+chmod +x "$run/stub/"*
+
 echo "session"
 rc=0
-env -i HOME="$run/home" PATH=/usr/bin:/bin XDG_RUNTIME_DIR="$run/xdg" LANG=C.UTF-8 \
+env -i HOME="$run/home" PATH="$run/stub:/usr/bin:/bin" XDG_RUNTIME_DIR="$run/xdg" LANG=C.UTF-8 \
 	WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_RENDERER=pixman WLR_NO_HARDWARE_CURSORS=1 \
 	timeout 60 dodo-session || rc=$?
 log="$run/home/.local/state/dodo-session.log"
@@ -96,9 +108,15 @@ cat "$log"
 grep -q "labwc exited with 0" "$log"
 grep -q "warning: labwc .* is not a Dodobian build" "$log"
 # Programs the session starts see XFCE_SPAWN_SCOPE=1, so our libxfce4ui puts them in scopes of their
-# own (that it also reaches the systemd units, through dbus-update-activation-environment, needs a
-# systemd user manager: checked by hand).
+# own; the session hands it to the systemd units and takes it back when it ends; and it warns when
+# Debian's libxfce4ui replaces ours. That systemd then moves the programs is checked by hand.
 [ "$(cat "$run/spawn-scope")" = 1 ] || { echo "the session does not set XFCE_SPAWN_SCOPE=1"; exit 1; }
+grep -q -- '--systemd .*XFCE_SPAWN_SCOPE' "$run/activation.args" \
+	|| { echo "the systemd units do not get XFCE_SPAWN_SCOPE"; exit 1; }
+grep -q 'unset-environment .*XFCE_SPAWN_SCOPE' "$run/systemctl.args" \
+	|| { echo "XFCE_SPAWN_SCOPE outlives the session in systemd"; exit 1; }
+grep -q "warning: libxfce4ui-2-0 4.20.2-2 is not a Dodobian build" "$log" \
+	|| { echo "no warning when Debian's libxfce4ui replaces ours"; exit 1; }
 grep -q "ignoring pinned=" "$log"
 if grep -E '\[ERROR\] \[[^]]*src/(config|menu|action)' "$log" \
 		| grep -vE "Invalid action: (AddDesktop|RemoveDesktop|ToggleDesktopOverview)$|Invalid argument for action GoToDesktop: 'add'$"; then
@@ -241,9 +259,16 @@ grep -q '<keybind key="W-l"><action name="Execute" command="/usr/libexec/dodo-se
 # away. The test reads the binding; that labwc honours it is checked by hand, not here.
 grep -q '<keybind key="A-Space"><action name="None"/></keybind>' /usr/share/dodo/xdg/labwc/rc.xml \
 	|| { echo "Alt+Space still opens the window menu"; exit 1; }
-# Sending a window to another desktop takes you along with it, by number as by arrow.
-! grep -q 'SendToDesktop.*follow="no"' /usr/share/dodo/xdg/labwc/rc.xml \
-	|| { echo "Super+Shift+number sends a window away without following it"; exit 1; }
+# Sending a window to another desktop takes you along with it, by number as by arrow: each binding
+# is there, and no SendToDesktop says follow= at all (labwc follows by default; that it does is
+# checked by hand).
+for k in 1 2 3 4 Left:left Right:right; do
+	key=${k%%:*}; to=${k#*:}
+	grep -qF "<keybind key=\"W-S-$key\"><action name=\"SendToDesktop\" to=\"$to\"/></keybind>" \
+		/usr/share/dodo/xdg/labwc/rc.xml || { echo "Super+Shift+$key does not send the window and follow it"; exit 1; }
+done
+! grep -q 'SendToDesktop[^>]*follow=' /usr/share/dodo/xdg/labwc/rc.xml \
+	|| { echo "a SendToDesktop binding sets follow="; exit 1; }
 grep -qx "command-lockscreen=/usr/libexec/dodo-session/power lock" "$w" \
 	|| { echo "the Lock button does not run power lock"; exit 1; }
 grep -q "^lock) exec loginctl lock-session ;;" /usr/libexec/dodo-session/power \
