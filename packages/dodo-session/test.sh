@@ -27,6 +27,8 @@
 #     config names exist, the layout keeps every id gtklock looks up, dodo-idle.service is in the
 #     session target, runs the lock script and spares a running gtklock, and Super+L and the Lock
 #     button lock the session through power lock;
+#   - Alt+Space is bound to nothing, so labwc's window menu does not open on it (that labwc
+#     honours the binding is checked by hand);
 #   - the lock script: it leaves an existing lock alone, locks over a stale marker, waits for a
 #     gtklock that has not locked yet,
 #     returns only once gtklock has locked, and
@@ -227,6 +229,10 @@ grep -q "lock /usr/libexec/dodo-session/lock before-sleep /usr/libexec/dodo-sess
 	|| { echo "swayidle does not run the lock script on lock and before sleep"; exit 1; }
 grep -q '<keybind key="W-l"><action name="Execute" command="/usr/libexec/dodo-session/power lock"/>' \
 	/usr/share/dodo/xdg/labwc/rc.xml || { echo "Super+L does not lock"; exit 1; }
+# Alt+Space must not open the window menu (labwc's default), whose "Decorations" takes the title bar
+# away. The test reads the binding; that labwc honours it is checked by hand, not here.
+grep -q '<keybind key="A-Space"><action name="None"/></keybind>' /usr/share/dodo/xdg/labwc/rc.xml \
+	|| { echo "Alt+Space still opens the window menu"; exit 1; }
 grep -qx "command-lockscreen=/usr/libexec/dodo-session/power lock" "$w" \
 	|| { echo "the Lock button does not run power lock"; exit 1; }
 grep -q "^lock) exec loginctl lock-session ;;" /usr/libexec/dodo-session/power \
