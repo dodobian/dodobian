@@ -1,3 +1,16 @@
+dodo-session (0.12.1) unstable; urgency=medium
+
+  * Restarting or losing the panel no longer closes the programs started
+    from it: the session sets XFCE_SPAWN_SCOPE=1, so our libxfce4ui puts each
+    program started from the panel launchers, the applications menu or the
+    desktop in a systemd scope of its own, as GNOME does. Depend on
+    libxfce4ui-2-0 4.20.2-2+dodobian1, and warn in the log when Debian's
+    build replaces it.
+  * Super+Shift+1 to 4 send the window to that desktop and go there with it,
+    as Super+Shift+arrows already did, instead of leaving you behind.
+
+ -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Fri, 04 Dec 2026 17:30:00 +0400
+
 dodo-session (0.12.0) unstable; urgency=medium
 
   * The main monitor changes by itself, as on a Mac: the top panel

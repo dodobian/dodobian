@@ -29,6 +29,9 @@
 #     button lock the session through power lock;
 #   - Alt+Space is bound to nothing, so labwc's window menu does not open on it (that labwc
 #     honours the binding is checked by hand);
+#   - Super+Shift+number and Super+Shift+arrow send a window to another desktop and follow it;
+#   - programs the session starts see XFCE_SPAWN_SCOPE=1 (our libxfce4ui then gives each program
+#     started from the panel a systemd scope of its own; the units' copy is checked by hand);
 #   - the lock script: it leaves an existing lock alone, locks over a stale marker, waits for a
 #     gtklock that has not locked yet,
 #     returns only once gtklock has locked, and
@@ -58,6 +61,7 @@ printf 'primary = ,NOPE-9,, HEADLESS-1\npinned = HEADLESS-2\nlock-background = %
 # once, which returns only when locked, and again, which must leave that lock alone. Keep a picture
 # of the lock screen for a human, and leave.
 cat > "$run/home/.config/labwc/autostart" <<EOF
+printf '%s' "\${XFCE_SPAWN_SCOPE-unset}" > $run/spawn-scope
 sleep 2
 cp -r "\$XDG_RUNTIME_DIR/dodo" $run/snap/
 touch "\$XDG_RUNTIME_DIR/dodo-locked"
@@ -91,6 +95,10 @@ cat "$log"
 [ "$rc" = 0 ] || { echo "dodo-session exited with $rc"; exit 1; }
 grep -q "labwc exited with 0" "$log"
 grep -q "warning: labwc .* is not a Dodobian build" "$log"
+# Programs the session starts see XFCE_SPAWN_SCOPE=1, so our libxfce4ui puts them in scopes of their
+# own (that it also reaches the systemd units, through dbus-update-activation-environment, needs a
+# systemd user manager: checked by hand).
+[ "$(cat "$run/spawn-scope")" = 1 ] || { echo "the session does not set XFCE_SPAWN_SCOPE=1"; exit 1; }
 grep -q "ignoring pinned=" "$log"
 if grep -E '\[ERROR\] \[[^]]*src/(config|menu|action)' "$log" \
 		| grep -vE "Invalid action: (AddDesktop|RemoveDesktop|ToggleDesktopOverview)$|Invalid argument for action GoToDesktop: 'add'$"; then
@@ -233,6 +241,9 @@ grep -q '<keybind key="W-l"><action name="Execute" command="/usr/libexec/dodo-se
 # away. The test reads the binding; that labwc honours it is checked by hand, not here.
 grep -q '<keybind key="A-Space"><action name="None"/></keybind>' /usr/share/dodo/xdg/labwc/rc.xml \
 	|| { echo "Alt+Space still opens the window menu"; exit 1; }
+# Sending a window to another desktop takes you along with it, by number as by arrow.
+! grep -q 'SendToDesktop.*follow="no"' /usr/share/dodo/xdg/labwc/rc.xml \
+	|| { echo "Super+Shift+number sends a window away without following it"; exit 1; }
 grep -qx "command-lockscreen=/usr/libexec/dodo-session/power lock" "$w" \
 	|| { echo "the Lock button does not run power lock"; exit 1; }
 grep -q "^lock) exec loginctl lock-session ;;" /usr/libexec/dodo-session/power \
