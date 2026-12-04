@@ -12,31 +12,41 @@ Description: programs start in a systemd scope of their own
  itself and then becomes the program, with the same pid. So the program never
  runs, nor starts children, outside its scope, no scope is left empty, and it
  stays the launcher's child, reaped by the child watch that was already there.
- It is not daemonized: it leaves the launcher's session with setsid(); its stdin
- is /dev/null (GLib's default) and, when it was to be detached, its output too,
- as daemon() made them. The unit name follows the systemd convention for
- desktops ("-" escaped as \x2d, the program's part cut at 100 characters, a
- random tail). Without the variable, without a systemd user manager (its
- socket in $XDG_RUNTIME_DIR), without systemd-run, or for a program that is not
- there (so that the launch still fails as before), nothing changes.
+ It is not daemonized: it leaves the launcher's session with setsid(); a
+ program that was to be detached gets what daemon() gave it, whatever flags
+ the caller passes: stdin, stdout and stderr on /dev/null. The unit name
+ follows the systemd convention for desktops ("-" escaped as \x2d, the
+ program's part cut at 100 characters, a random tail).
+ .
+ Before choosing systemd-run, xfce_spawn checks in the program's own setting,
+ where systemd-run will run: the user manager's socket in the XDG_RUNTIME_DIR
+ of the environment the program gets, and the program found as g_spawn_async
+ finds it (in our PATH, or relative to the working directory). systemd-run is
+ given that full path, so argv[0] of a program found in PATH becomes its full
+ path. Without the variable, without a systemd user manager, without
+ systemd-run, for a program that is not there (so that the launch still fails
+ as before), with G_SPAWN_FILE_AND_ARGV_ZERO or G_SPAWN_SEARCH_PATH_FROM_ENVP,
+ nothing changes.
  .
  Why not move the program after it has started (GNOME): it can exit, or start
  children, before systemd moves it, leaving an empty scope or children in the
  launcher's group. Why not make the child wait before exec (KDE's scope mode):
  g_spawn_async waits for the exec itself, so the two wait for each other.
  .
- Known limits: if systemd refuses the scope, the launch has already been
- reported a success and the program does not start; the variable applies to
- every caller of xfce_spawn in the session, not only the panel; programs opened
- through GIO (g_app_info_launch: the Places menu opening a folder or file, "Open
- With" on the desktop) do not go through xfce_spawn.
+ Known limits: if the user manager is there but refuses the scope, the launch
+ has already been reported a success and the program does not start, as with
+ "uwsm app" (the panel is itself a service of that manager, so the session is
+ already broken then); the variable applies to every caller of xfce_spawn in
+ the session, not only the panel; programs opened through GIO
+ (g_app_info_launch: the Places menu opening a folder or file, "Open With" on
+ the desktop) do not go through xfce_spawn.
 Author: The Dodobian authors
 Forwarded: not-yet
 Last-Update: 2026-12-04
 ---
 --- a/libxfce4ui/xfce-spawn.c
 +++ b/libxfce4ui/xfce-spawn.c
-@@ -247,6 +247,119 @@
+@@ -247,6 +247,130 @@
  
  
  
@@ -98,20 +108,25 @@ Last-Update: 2026-12-04
 +
 +
 +
-+/* The command line that starts ARGV in a scope of its own, or NULL to start it as before: no
-+ * systemd user manager, no systemd-run, or a program that is not there (then g_spawn_async reports
-+ * it as it always did, instead of systemd-run failing after the launch has been called a success) */
++/* The command line that starts ARGV in a scope of its own, or NULL to start it as before. The checks
++ * are made in the program's own setting, where systemd-run will run: the user manager's socket in
++ * the $XDG_RUNTIME_DIR of ENVP, and the program found as g_spawn_async would find it (in our PATH,
++ * or a path relative to WORKING_DIRECTORY), then handed to systemd-run by its full path, so that the
++ * PATH of ENVP does not matter. No user manager, no systemd-run, a program that is not there, or a
++ * caller that asks for the search in the PATH of ENVP: NULL, and the program starts as it always did. */
 +static gchar **
-+xfce_spawn_scope_argv (gchar **argv,
-+                       GSpawnFlags flags)
++xfce_spawn_scope_argv (gchar       **argv,
++                       gchar       **envp,
++                       const gchar  *working_directory,
++                       GSpawnFlags   flags)
 +{
-+  const gchar *runtime_dir = g_getenv ("XDG_RUNTIME_DIR");
-+  gchar *manager, *systemd_run, *program, *name;
++  const gchar *runtime_dir = g_environ_getenv (envp, "XDG_RUNTIME_DIR");
++  gchar *manager, *systemd_run, *program, *name, *cwd;
 +  gchar **scope_argv;
 +  guint n, i;
 +
 +  if (argv == NULL || argv[0] == NULL || runtime_dir == NULL
-+      || (flags & G_SPAWN_FILE_AND_ARGV_ZERO) != 0)
++      || (flags & (G_SPAWN_FILE_AND_ARGV_ZERO | G_SPAWN_SEARCH_PATH_FROM_ENVP)) != 0)
 +    return NULL;
 +
 +  manager = g_build_filename (runtime_dir, "systemd", "private", NULL);
@@ -122,12 +137,18 @@ Last-Update: 2026-12-04
 +    }
 +  g_free (manager);
 +
-+  if (strchr (argv[0], '/') != NULL)
-+    program = g_file_test (argv[0], G_FILE_TEST_IS_EXECUTABLE) ? g_strdup (argv[0]) : NULL;
++  if (g_path_is_absolute (argv[0]))
++    program = g_strdup (argv[0]);
++  else if (strchr (argv[0], '/') != NULL)
++    {
++      cwd = working_directory != NULL ? g_strdup (working_directory) : g_get_current_dir ();
++      program = g_build_filename (cwd, argv[0], NULL);
++      g_free (cwd);
++    }
 +  else
 +    program = (flags & G_SPAWN_SEARCH_PATH) != 0 ? g_find_program_in_path (argv[0]) : NULL;
 +  systemd_run = g_find_program_in_path ("systemd-run");
-+  if (program == NULL || systemd_run == NULL)
++  if (program == NULL || !g_file_test (program, G_FILE_TEST_IS_EXECUTABLE) || systemd_run == NULL)
 +    {
 +      g_free (program);
 +      g_free (systemd_run);
@@ -144,9 +165,9 @@ Last-Update: 2026-12-04
 +  scope_argv[4] = g_strdup ("--collect");
 +  scope_argv[5] = g_strconcat ("--unit=", name, NULL);
 +  scope_argv[6] = g_strdup ("--");
-+  for (i = 0; i < n; i++)
++  scope_argv[7] = program;
++  for (i = 1; i < n; i++)
 +    scope_argv[7 + i] = g_strdup (argv[i]);
-+  g_free (program);
 +  g_free (name);
 +  return scope_argv;
 +}
@@ -156,7 +177,7 @@ Last-Update: 2026-12-04
  /* Called by g_spawn_async before execv() is run in the new child process
   * Used if child_process is set to FALSE in xfce_spawn_process */
  static void
-@@ -282,6 +395,7 @@
+@@ -282,6 +406,7 @@
    gchar *display_name;
    GPid pid;
    XfceSpawnData *spawn_data;
@@ -164,18 +185,19 @@ Last-Update: 2026-12-04
  #ifdef HAVE_LIBSTARTUP_NOTIFICATION
    SnLauncherContext *sn_launcher = NULL;
    SnDisplay *sn_display = NULL;
-@@ -390,12 +504,24 @@
+@@ -390,12 +515,25 @@
        working_directory = NULL;
      }
  
 +  /* a program that goes into a scope of its own is started through systemd-run, which becomes
-+   * it: it stays our child, reaped by the child watch below; its stdin is /dev/null (GLib's
-+   * default) and, when it was to be detached, its output too, as with daemon() */
++   * it: it stays our child, reaped by the child watch below. One that was to be detached gets
++   * what daemon() gave it, whatever the caller's flags ask: stdin, stdout and stderr on /dev/null
++   * (stdin is GLib's default once it is not inherited) */
 +  if (xfce_spawn_scope_wanted ())
-+    scope_argv = xfce_spawn_scope_argv (argv, flags);
++    scope_argv = xfce_spawn_scope_argv (argv, cenvp, working_directory, flags);
 +  if (scope_argv != NULL && !child_process)
 +    {
-+      flags &= ~(G_SPAWN_CHILD_INHERITS_STDOUT | G_SPAWN_CHILD_INHERITS_STDERR);
++      flags &= ~(G_SPAWN_CHILD_INHERITS_STDIN | G_SPAWN_CHILD_INHERITS_STDOUT | G_SPAWN_CHILD_INHERITS_STDERR);
 +      flags |= G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL;
 +    }
 +
