@@ -6,9 +6,7 @@ dodo-session (0.12.0) unstable; urgency=medium
     main one is unplugged and back when it returns. The bottom panels stay
     one per monitor, by name.
   * Depend on xfce4-panel 4.20.8-1+dodobian3 ("Add to Panel" puts the item on
-    the main monitor's bottom panel without asking) and xfdesktop4
-    4.20.2-2+dodobian3 (desktop icons go back to their monitor when it
-    returns).
+    the main monitor's bottom panel without asking).
   * Alt+Space no longer opens labwc's window menu: pressed by habit (it
     switches the layout on other desktops), it sent the next key or click to
     "Decorations" and took the window's title bar away. The window menu
