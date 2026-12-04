@@ -11,6 +11,9 @@ dodo-session (0.12.0) unstable; urgency=medium
     switches the layout on other desktops), it sent the next key or click to
     "Decorations" and took the window's title bar away. The window menu
     stays on a right click on the title bar.
+  * Known limit: the desktop icons of an unplugged main monitor stay on the
+    monitor left when it returns, as xfdesktop places them; a desktop of
+    Dodo's own will send them home.
 
  -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Thu, 03 Dec 2026 22:10:00 +0400
 

@@ -56,6 +56,9 @@ the lock screen go, in `/etc/dodo/session.conf` (`wlr-randr` lists the names):
 echo 'primary = DP-1' | sudo tee -a /etc/dodo/session.conf
 ```
 
+If the main monitor is unplugged and plugged back in, its desktop icons stay on the other monitor
+for now.
+
 `dodobian-desktop` brings Dodo Desktop, the login screen (greetd with tuigreet, set in
 `/etc/greetd/dodobian.toml`), compressed swap in memory (zram, half of the RAM) and Dodobian's name
 in `/etc/os-release`. GRUB keeps Debian's name, so the boot loader stays in `EFI/debian` and the
