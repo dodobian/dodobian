@@ -38,6 +38,11 @@ main (int argc, char **argv)
       fprintf (stderr, "usage: spawn-c CHILD FLAGS ENV WORKDIR PROGRAM INFO\n");
       return 2;
     }
+  /* copied before gtk_init, which takes its own options out of argv */
+  gboolean as_child = strcmp (argv[1], "true") == 0;
+  const gchar *workdir = strcmp (argv[4], "-") == 0 ? NULL : argv[4];
+  const gchar *info = argv[6];
+
   mask = strtol (argv[2], NULL, 10);
   for (guint i = 0; i < G_N_ELEMENTS (bits); i++)
     if (mask & (1L << i))
@@ -51,15 +56,14 @@ main (int argc, char **argv)
   child[2] = NULL;
 
   gtk_init (&argc, &argv);
-  ok = xfce_spawn (NULL, strcmp (argv[4], "-") == 0 ? NULL : argv[4], child, envp, flags,
-                   FALSE, 0, NULL, strcmp (argv[1], "true") == 0, &error);
+  ok = xfce_spawn (NULL, workdir, child, envp, flags, FALSE, 0, NULL, as_child, &error);
   if (!ok)
     fprintf (stderr, "spawn failed: %s\n", error != NULL ? error->message : "(no error)");
   loop = g_main_loop_new (NULL, FALSE);
   g_timeout_add (3000, quit, loop);
   g_main_loop_run (loop);
   printf ("{\"ok\": %s, \"me\": %d, \"started\": %s, \"state\": \"n/a\"}\n", ok ? "true" : "false",
-          (int) getpid (), g_file_test (argv[6], G_FILE_TEST_EXISTS) ? "true" : "false");
+          (int) getpid (), g_file_test (info, G_FILE_TEST_EXISTS) ? "true" : "false");
   g_strfreev (envp);
   return 0;
 }

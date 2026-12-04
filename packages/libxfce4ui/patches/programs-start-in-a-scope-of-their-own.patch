@@ -36,7 +36,11 @@ Description: programs start in a systemd scope of their own
  Known limits: if the user manager is there but refuses the scope, the launch
  has already been reported a success and the program does not start, as with
  "uwsm app" (the panel is itself a service of that manager, so the session is
- already broken then); the variable applies to every caller of xfce_spawn in
+ already broken then). The checks before the launch are made for the common
+ case of a program that is not installed, not to repeat GLib's search: a
+ directory given as the program, or a relative entry such as "." in PATH, ends
+ the same way, or runs the program found from the launcher's directory. The
+ variable applies to every caller of xfce_spawn in
  the session, not only the panel; programs opened through GIO
  (g_app_info_launch: the Places menu opening a folder or file, "Open With" on
  the desktop) do not go through xfce_spawn.
