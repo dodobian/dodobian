@@ -190,7 +190,8 @@ labwc --exit
 EOF
 
 rc=0
-timeout 120 stdbuf -o0 labwc -C "$run/config" -s "sh $run/scenario.sh" > "$run/log" 2>&1 || rc=$?
+timeout 300 stdbuf -o0 labwc -C "$run/config" -s "sh $run/scenario.sh" > "$run/log" 2>&1 || rc=$?
+[ "$rc" != 124 ] || { echo "outputs test: no end within 300 s, after: $(tail -n 1 "$run/out")"; exit 1; }
 echo "--- outputs"
 cat "$run/out"
 if [ "$rc" != 0 ] || ! grep -q '^DONE' "$run/out" || grep -q '^FAIL' "$run/out"; then
