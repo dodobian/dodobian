@@ -100,6 +100,25 @@ put docs/d.md "x"
 commit "neither brand/ nor packages/ staged: the check does not run" pass "docs: a document"
 git rm -q brand/stale
 git commit -q --no-verify -m "chore: no stale theme"
+put brand/tools/plain.txt "x"
+commit "brand/tools/ staged without its tests in the commit: goes through" pass "chore: a note, no tool tests"
+# A stand-in for the theme tool tests that fails when brand/tools/fail exists in the snapshot.
+# shellcheck disable=SC2016 # the stand-in is text; $0 must stay literal
+put brand/tools/test-theme.sh '#!/bin/sh
+# Test stand-in for the theme tool tests: fails when brand/tools/fail is next to it.
+[ ! -e "$(dirname "$0")/fail" ]'
+chmod +x brand/tools/test-theme.sh && git add brand/tools/test-theme.sh
+git commit -q --no-verify -m "chore: a stand-in for the theme tool tests"
+put brand/tools/fail "x"
+commit "brand/tools/ staged, the theme tool tests fail: refused" fail "chore: break the theme tool"
+put brand/tools/note.txt "x"
+commit "brand/tools/ staged, the theme tool tests pass: goes through" pass "chore: a note in brand/tools"
+put brand/tools/fail "x"
+git commit -q --no-verify -m "chore: a failing theme tool test, past the hook"
+put brand/palette.json '{"n": 2}'
+commit "brand/ staged outside brand/tools/: the theme tool tests do not run" pass "chore: a palette change"
+git rm -q brand/tools/fail
+git commit -q --no-verify -m "chore: the theme tool tests pass again"
 # shellcheck disable=SC2016 # the stand-in is text; $0 must stay literal
 put tools/test-hooks.sh '#!/bin/sh
 # Test stand-in for the hook tests: fails when tools/fail is next to it.

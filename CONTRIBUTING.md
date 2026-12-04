@@ -31,8 +31,9 @@ tools/test-hooks.sh            # must end with "0 failed": proves the hooks run 
 The pre-commit hook checks what is staged: no Cyrillic outside `site/ru/`, no secrets (it needs
 [gitleaks](https://github.com/gitleaks/gitleaks) and refuses without it), and shellcheck over every
 script (it needs shellcheck). It also runs the tests that take seconds on a snapshot of what is being
-committed: the theme check when `brand/` or `packages/` change, the hook tests when `.githooks/` or
-`tools/` change; and the archive tests (`apt/test.sh`, docker, a few minutes) when the paths CI's
+committed: the theme check when `brand/` or `packages/` change (with the contrast of the role pairs
+in `brand/palette.json`), the tests of the theme tool when `brand/tools/` changes, the hook tests
+when `.githooks/` or `tools/` change; and the archive tests (`apt/test.sh`, docker, a few minutes) when the paths CI's
 `apt.yml` watches change (`apt/`, `packages/build.sh`, the keyring package, `apt.yml`); those
 tests run on the working tree, so the hook refuses them while any file is unstaged or untracked, or
 ignored in the keyring package, which is built by copying its directory. The

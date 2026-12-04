@@ -52,3 +52,5 @@ jobs:
         run: gitleaks git --redact --no-banner .
       - name: Tests of the git hooks
         run: tools/test-hooks.sh
+      - name: Tests of the theme tool
+        run: brand/tools/test-theme.sh

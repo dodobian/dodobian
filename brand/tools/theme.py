@@ -16,6 +16,12 @@ A template names roles, never colours:
 --check fails when a template holds a colour literal, names an unknown role, a role is used
 by no template, a role points to a missing brand colour, or an output differs from what the
 templates give (someone edited a generated file, or forgot to run this tool).
+
+Both modes also check contrast (WCAG 2): "pairs" lists, per variant, [foreground, background,
+kind] of roles drawn on each other, and each pair must reach its kind's ratio: "text" 4.5 (body
+text), "graphic" 3.0 (symbols, borders, focus marks). Where a variant has terminal roles, ANSI
+black, bright black, white and bright white must go from dark to light in that order, or programs
+that draw black on white (mc, htop, status lines) lose their text.
 """
 import json
 import re
@@ -30,6 +36,10 @@ TOKEN = re.compile(r"@@([a-z][a-z0-9-]*)(?:/([0-9A-Fa-f]{2})|\s+rgba\s+([0-9.]+)
 # Colour literals a template must not hold. "#taskbar" is a CSS id, not a colour: a hex run
 # counts only when no name character follows it.
 LITERAL = re.compile(r"#[0-9A-Fa-f]{3,8}(?![0-9A-Za-z_-])|\brgba?\s*\(|\bhsla?\s*\(")
+# Least contrast per kind of pair (WCAG 2: 1.4.3 for text, 1.4.11 for graphics).
+KINDS = {"text": 4.5, "graphic": 3.0}
+# Dark to light, as terminal programs expect whatever the background.
+ANSI_ORDER = ("ansi-black", "ansi-bright-black", "ansi-white", "ansi-bright-white")
 
 
 def resolve_roles(palette: dict, variant: str, errors: list) -> dict:
@@ -44,6 +54,50 @@ def resolve_roles(palette: dict, variant: str, errors: list) -> dict:
             value = brand[value]
         roles[name] = value.upper()
     return roles
+
+
+def luminance(hex6: str) -> float:
+    """Relative luminance of #RRGGBB (WCAG 2, IEC sRGB)."""
+    def lin(c):
+        c /= 255
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = (lin(int(hex6[i:i + 2], 16)) for i in (1, 3, 5))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a: str, b: str) -> float:
+    la, lb = sorted((luminance(a), luminance(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+def check_pairs(palette: dict, roles: dict, errors: list) -> None:
+    for variant, pairs in palette.get("pairs", {}).items():
+        if variant not in roles:
+            errors.append(f"pairs/{variant}: no such variant")
+            continue
+        for pair in pairs:
+            if not (isinstance(pair, list) and len(pair) == 3):
+                errors.append(f"pairs/{variant}: {pair!r} is not [foreground, background, kind]")
+                continue
+            fg, bg, kind = pair
+            missing = [r for r in (fg, bg) if r not in roles[variant]]
+            if missing:
+                errors.append(f"pairs/{variant}: unknown role '{missing[0]}'")
+                continue
+            if kind not in KINDS:
+                errors.append(f"pairs/{variant}: kind '{kind}' is not one of {', '.join(KINDS)}")
+                continue
+            ratio = contrast(roles[variant][fg], roles[variant][bg])
+            if ratio < KINDS[kind]:
+                errors.append(f"{variant}: {fg} on {bg} = {ratio:.2f} < {KINDS[kind]} ({kind})")
+
+
+def check_ansi(roles: dict, errors: list) -> None:
+    for variant, r in roles.items():
+        present = [n for n in ANSI_ORDER if n in r]
+        for darker, lighter in zip(present, present[1:]):
+            if luminance(r[darker]) >= luminance(r[lighter]):
+                errors.append(f"{variant}: {darker} must be darker than {lighter}")
 
 
 def fill(text: str, roles: dict, where: str, used: set, errors: list) -> str:
@@ -87,6 +141,8 @@ def main() -> int:
             errors.append(f"brand/{name}: '{value}' is not #RRGGBB")
 
     roles = {v: resolve_roles(palette, v, errors) for v in palette["variants"]}
+    check_pairs(palette, roles, errors)
+    check_ansi(roles, errors)
     used = {v: set() for v in palette["variants"]}
     stale = []
     for t in palette["targets"]:
