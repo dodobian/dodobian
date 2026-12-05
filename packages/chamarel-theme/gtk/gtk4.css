@@ -18,4 +18,4 @@
   background-color: @theme_selected_bg_color; color: @theme_selected_fg_color; }
 /* apps.css fades the title bar's default button when it is off; libadwaita fades a disabled button
    with a filter as well, which would fade it twice. */
-headerbar button.suggested-action:disabled { filter: none; }
+headerbar button.suggested-action:disabled:not(.flat):not(.titlebutton) { filter: none; }

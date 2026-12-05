@@ -229,7 +229,7 @@ def title_button(b, name, word, label=False):
     ok, c = b.get_style_context().lookup_color(name)
     want = tuple(round(v * 255) for v in (c.red, c.green, c.blue)) if ok else None
     if px != want:
-        return f"no{word}({hx(px)},want:{hx(want)})"
+        return f"no{word}({hx(px)},want:{hx(want)},on:{b.get_sensitive()})"
     if label:
         lab = b.get_child()
         sc = lab.get_style_context()
@@ -285,8 +285,8 @@ def report():
     places_row = selected_row(places_side)
     steps = [
         (None, None, lambda: title_button(open_button, "chamarel_title_btn", "titlebtn", label=True)),
-        (open_button, Gtk.StateFlags.PRELIGHT, lambda: title_button(open_button, "chamarel_title_btn_hover", "titlehover")),
-        (open_button, Gtk.StateFlags.ACTIVE, lambda: title_button(open_button, "chamarel_title_btn_active", "titleactive")),
+        (open_button, Gtk.StateFlags.PRELIGHT, lambda: title_button(open_button, "chamarel_title_btn_hover", "titlehover", label=True)),
+        (open_button, Gtk.StateFlags.ACTIVE, lambda: title_button(open_button, "chamarel_title_btn_active", "titleactive", label=True)),
         (places_row, Gtk.StateFlags.ACTIVE, lambda: selection_bar(places_row) if places_row is not None else "norow"),
     ]
 
@@ -300,6 +300,8 @@ def report():
             Gtk.main_quit()
             return False
         if steps[0][0] is not None:
+            # the chooser may have turned Open off again since: on before each state
+            chooser.set_response_sensitive(Gtk.ResponseType.ACCEPT, True)
             steps[0][0].set_state_flags(steps[0][1], False)
         return True
     GLib.timeout_add(500, in_state)
