@@ -144,23 +144,55 @@ def light(h):
 SHAPES = {"path", "rect", "circle", "ellipse", "polygon", "polyline", "use"}
 
 
+# what is defined to be drawn elsewhere, or not drawn at all: never judged where it stands
+UNDRAWN = {"defs", "clipPath", "mask", "symbol", "pattern", "linearGradient", "radialGradient", "style", "title", "metadata"}
+NAMED = {"white": "#FFFFFF", "black": "#000000"}
+
+
+def norm(value):
+    # a colour as #RRGGBB, however written (#rgb, #rgba, #rrggbbaa, rgb(), white, black); else as is
+    v = value.strip()
+    m = re.fullmatch(r"#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})", v)
+    if m:
+        h = m.group(1)
+        return "#" + ("".join(c * 2 for c in h[:3]) if len(h) in (3, 4) else h[:6]).upper()
+    m = re.fullmatch(r"rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+).*\)", v)
+    if m:
+        return "#%02X%02X%02X" % tuple(min(int(x), 255) for x in m.groups())
+    return NAMED.get(v.lower(), v.upper())
+
+
 def drawn(text):
-    # what each shape of the icon is filled with, as SVG draws it: fill and color pass down from a
-    # group to what it holds, a colour-scheme class sets color from the icon's style, currentColor is
-    # the color there. Yields ("sheet", fill) for Tela's sheet and ("symbol", fill) for every shape
-    # in or of the ColorScheme-Background class (the symbol), unless it is not filled at all.
+    # what each shape of the icon is filled with, as SVG draws it: for fill and color an inline
+    # style wins over a rule of the icon's style sheet for the element's class, which wins over a
+    # presentation attribute, which wins over what the parent passes down; currentColor is the color
+    # there. Yields ("sheet", fill) for Tela's sheet and ("symbol", fill) for every shape in or of
+    # the ColorScheme-Background class (the symbol), unless it is not filled at all.
     import xml.etree.ElementTree as ET
-    classes = dict(re.findall(r"\.(ColorScheme-[A-Za-z]+)\s*\{\s*color:\s*([^;\s}]+)", text))
+    rules = {}
+    for cls, body in re.findall(r"\.([A-Za-z][\w-]*)\s*\{([^}]*)\}", text):
+        rules.setdefault(cls, {}).update(
+            (k.strip(), v.strip()) for k, v in (d.split(":", 1) for d in body.split(";") if ":" in d))
 
     def walk(el, fill, color, symbol):
-        own = dict(p.split(":", 1) for p in el.get("style", "").replace(" ", "").split(";") if ":" in p)
+        tag = el.tag.split("}")[-1]
+        if tag in UNDRAWN:
+            return
+        inline = dict((k.strip(), v.strip()) for k, v in (d.split(":", 1) for d in el.get("style", "").split(";") if ":" in d))
+        by_class = {}
         for c in el.get("class", "").split():
-            color = classes.get(c, color)
+            by_class.update(rules.get(c, {}))
             symbol = symbol or c == "ColorScheme-Background"
-        color = own.get("color", el.get("color", color))
-        fill = own.get("fill", el.get("fill", fill))
-        if el.tag.split("}")[-1] in SHAPES and fill.lower() != "none":
-            painted = (color if fill.lower() == "currentcolor" else fill).upper()
+
+        def value(prop, inherited):
+            for source in (inline, by_class, el.attrib):
+                if prop in source:
+                    return source[prop]
+            return inherited
+        color = value("color", color)
+        fill = value("fill", fill)
+        if tag in SHAPES and fill.lower() != "none":
+            painted = norm(color if fill.lower() == "currentcolor" else fill)
             if el.get("d", "").startswith(SHEET[len('d="'):]):
                 yield "sheet", painted
             elif symbol:
@@ -183,9 +215,12 @@ for name in sorted(os.listdir(places)):
         if light(h) and "#" + h != paper:
             bad.append(f"{name}: a light colour {spelled}")
     # every shape, not paths alone: Tela draws some symbols as groups or rectangles
-    for part, painted in drawn(text):
-        if painted != paper:
-            bad.append(f"{name}: the {part} is {painted}")
+    try:
+        for part, painted in drawn(text):
+            if painted != paper:
+                bad.append(f"{name}: the {part} is {painted}")
+    except Exception as e:  # an icon that is not well-formed XML is named, and the rest still checked
+        bad.append(f"{name}: not readable as XML: {e}")
 print(n)
 for b in bad:
     print(b)
