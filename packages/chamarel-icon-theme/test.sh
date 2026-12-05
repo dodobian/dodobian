@@ -142,11 +142,13 @@ def light(h):
 
 
 def fill(el, text):
+    # an element's fill; currentColor, or none of its own on an element of a colour-scheme class (a
+    # group whose shapes take currentColor), is the colour that class has in the icon's style
     m = re.search(r'fill\s*[:=]\s*"?\s*([^";\s/>]+)', el)
     v = m.group(1) if m else None
-    if v and v.lower() == "currentcolor":
-        c = re.search(r'class="([^"]+)"', el)
-        s = c and re.search(r"\.%s\s*\{\s*color:\s*([^;\s}]+)" % re.escape(c.group(1).split()[0]), text)
+    c = re.search(r'class="[^"]*\b(ColorScheme-[A-Za-z]+)', el)
+    if c and (v is None or v.lower() == "currentcolor"):
+        s = re.search(r"\.%s\s*\{\s*color:\s*([^;\s}]+)" % re.escape(c.group(1)), text)
         v = s.group(1) if s else "currentColor-unset"
     return v.upper() if v else None
 
@@ -163,7 +165,8 @@ for name in sorted(os.listdir(places)):
     for spelled, h in colours(text):
         if light(h) and "#" + h != paper:
             bad.append(f"{name}: a light colour {spelled}")
-    for el in re.findall(r"<path\b[^>]*>", text, re.S):
+    # every element, not paths alone: Tela draws some symbols as groups or rectangles
+    for el in re.findall(r"<(?!/|\?|!|style\b|svg\b)[A-Za-z][^>]*>", text, re.S):
         if SHEET in el and fill(el, text) != paper:
             bad.append(f"{name}: the sheet is {fill(el, text)}")
         if "ColorScheme-Background" in el and fill(el, text) != paper:
