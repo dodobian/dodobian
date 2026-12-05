@@ -34,10 +34,12 @@
 #   - GTK 4: a header bar is 33 px (32 and the bottom line, as GTK 3's) whatever stands in it: nothing
 #     but the window's buttons, nothing but its title, an entry, a switch, a spin button, a drop-down,
 #     a menu button, a title with a subtitle (whose glyphs lie whole inside the bar), buttons in a box,
-#     a button and an entry three levels down, an entry linked with a button, a stack switcher or a
-#     search entry as the title; and the file chooser's bar; each control and the close button
-#     stands in its middle; a button, an entry, a spin button and a subtitle in a menu the bar opens
-#     are as tall as under adw-gtk3 alone (and the menu opened); the
+#     a button and an entry three levels down, a button and a menu button five levels down, an entry
+#     and a spin button linked with a button (all as tall as it), a stack switcher or a search entry
+#     as the title; and the file chooser's bar; each control and the close button stands in its
+#     middle; a button, an entry, a spin button and a subtitle in a menu the bar opens, and the search
+#     entry and a button of the emoji chooser an entry in the bar opens, are as tall as under adw-gtk3
+#     alone (and both opened); the
 #     close button is the theme's close with a cross of close-fg (faint unfocused, the hibiscus
 #     under the pointer even then), maximize under the pointer a circle of its own symbol's colour at
 #     15 %, the window's buttons 24 px apart centre to centre; it draws a
@@ -419,7 +421,8 @@ cat > "$run/accent4.py" <<'EOF'
 # selection colour (read at its end, away from the label), "wclose" for the close button as in an
 # unfocused window (faint), and as in one under the pointer (the hibiscus), "whover" for maximize
 # under the pointer (a circle of its symbol's colour at 15 %); else what was drawn. Last, the
-# heights of a button, an entry, a spin button and a subtitle in a menu a header bar opens, by commas.
+# heights of a button, an entry, a spin button and a subtitle in a menu a header bar opens, by
+# commas, and then of the search entry and a button of the emoji chooser an entry in a bar opens.
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
@@ -462,7 +465,8 @@ def boxed(*children, style=None):
 matrix_bar("plain")
 # and one with only its title, not even the window's buttons: its height is the bar's own
 matrix_bar("bare", window_buttons=False)
-matrix_bar("entry", Gtk.Entry())
+bar_entry = Gtk.Entry()
+matrix_bar("entry", bar_entry)
 matrix_bar("switch", Gtk.Switch())
 matrix_bar("spin", Gtk.SpinButton.new_with_range(0, 100, 1))
 drop = Gtk.DropDown.new_from_strings(["One", "Two"])
@@ -474,12 +478,18 @@ titles.append(Gtk.Label(label="Title", css_classes=["title"]))
 titles.append(subtitle)
 matrix_bar("sub", title=titles)
 # Controls deeper in the bar: buttons in a box, a button and an entry three levels down (a revealer,
-# a box), an entry in a linked group with a button, a stack switcher and a search entry as the title
+# a box), a button and a menu button's five levels down (a revealer, a box, a linked group), an
+# entry and a spin button in a linked group with a button, a stack switcher and a search entry as
+# the title
 nested = [Gtk.Button(label="A"), Gtk.Button(label="B")]
 matrix_bar("nested", boxed(*nested), controls=nested)
 deep = [Gtk.Button(label="Deep"), Gtk.Entry()]
 matrix_bar("deep", Gtk.Revealer(reveal_child=True, child=boxed(*deep)), controls=deep)
-linked = [Gtk.Entry(), Gtk.Button(label="Go")]
+deeper_menu = Gtk.MenuButton(label="More")
+deeper = [Gtk.Button(label="Deeper"), deeper_menu]
+matrix_bar("deeper", Gtk.Revealer(reveal_child=True, child=boxed(boxed(*deeper, style="linked"))),
+           controls=[deeper[0], deeper_menu.get_first_child()])
+linked = [Gtk.Entry(), Gtk.SpinButton.new_with_range(0, 9, 1), Gtk.Button(label="Go")]
 matrix_bar("linked", boxed(*linked, style="linked"), controls=linked)
 stack = Gtk.Stack()
 stack.add_titled(Gtk.Label(label="1"), "day", "Day")
@@ -622,8 +632,8 @@ def gap24(bar):
 
 def whover(button):
     # maximize under the pointer: its image is a circle of the image's own colour at 15 % (alpha 38
-    # of 255, within 2), read 3 px in from its start at half its height, premultiplied as drawn (a
-    # colour taken back from alpha 38 can be 3 off)
+    # of 255), read 3 px in from its start at half its height, premultiplied as drawn (a colour taken
+    # back from alpha 38 can be 3 off) and so within 1: each channel then only runs from 0 to 38
     image = button.get_first_child()
     w, h = image.get_width(), image.get_height()
     snapshot = Gtk.Snapshot()
@@ -637,8 +647,32 @@ def whover(button):
     c = image.get_color()
     a = c.alpha * 0.15
     want = tuple(round(v * a * 255) for v in (c.red, c.green, c.blue)) + (round(a * 255),)
-    near = all(abs(p - q) <= 2 for p, q in zip(px, want))
+    near = all(abs(p - q) <= 1 for p, q in zip(px, want))
     return "whover" if near else "nowhover(%02X%02X%02X/%d,want:%02X%02X%02X/%d)" % (px + want)
+
+
+def find_css(widget, name):
+    # the first widget below this one (or itself) whose CSS node has the given name
+    if widget.get_css_name() == name:
+        return widget
+    child = widget.get_first_child()
+    while child is not None:
+        found = find_css(child, name)
+        if found is not None:
+            return found
+        child = child.get_next_sibling()
+    return None
+
+
+def heights(widgets):
+    return ",".join(str(w.get_height()) if w is not None else "0" for w in widgets)
+
+
+def in_emoji():
+    # the heights of the emoji chooser's search entry and its first button (it hangs under the
+    # entry's text, inside the bar, as a popover; its cells are named emoji)
+    emoji = find_css(bar_entry, "popover")
+    return heights([find_css(emoji, "entry"), find_css(emoji, "button")] if emoji is not None else [None, None])
 
 
 def report():
@@ -674,9 +708,17 @@ def report():
         if widget is not None:
             widget.unset_state_flags(flag)
         if not steps:
-            out.append(",".join(str(w.get_height()) for w in in_menu))
-            print(*out, flush=True)
-            loop.quit()
+            # the menu, then, closed, the emoji chooser: one popup holds the pointer at a time
+            out.append(heights(in_menu))
+            menu.popdown()
+            find_css(bar_entry, "text").activate_action("misc.insert-emoji", None)
+
+            def emoji_done():
+                out.append(in_emoji())
+                print(*out, flush=True)
+                loop.quit()
+                return False
+            GLib.timeout_add(800, emoji_done)
             return False
         if steps[0][0] is not None:
             steps[0][0].set_state_flags(steps[0][1], False)
@@ -697,7 +739,8 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import GLib, Gtk
 
 Gtk.Settings.get_default().set_property("gtk-font-name", "Noto Sans 10")
-chooser = Gtk.FileChooserDialog(title="Open", action=Gtk.FileChooserAction.OPEN)
+# (with a header bar whatever the setting for dialogs says)
+chooser = Gtk.FileChooserDialog(title="Open", action=Gtk.FileChooserAction.OPEN, use_header_bar=1)
 chooser.present()
 loop = GLib.MainLoop()
 
@@ -722,9 +765,12 @@ measure() { # THEME: the measures, in $run/THEME
 # The list row under adw-gtk3 alone, which Chamarel should not change
 measure adw-gtk3
 read -r _ _ _ _ _ adw_row _ < "$run/adw-gtk3" || { echo "no measure under adw-gtk3 (labwc exit $rc)"; exit 1; }
-# and the heights of the controls in a menu a GTK 4 header bar opens, the last of its measures
-adw_menu=$(awk '{ print $NF }' "$run/adw-gtk3.4")
-case ,$adw_menu, in ,, | *,0,*) echo "no GTK 4 menu measure under adw-gtk3: '$adw_menu'"; tail -n 5 "$run/adw-gtk3.4.err"; exit 1 ;; esac
+# and the heights of the controls in a menu and in the emoji chooser a GTK 4 header bar opens, the
+# last two of its measures
+adw_menu=$(awk '{ print $(NF - 1) }' "$run/adw-gtk3.4")
+adw_emoji=$(awk '{ print $NF }' "$run/adw-gtk3.4")
+case ,$adw_menu,$adw_emoji, in *,,* | *,0,*) echo "no GTK 4 popup measure under adw-gtk3: '$adw_menu' '$adw_emoji'"
+	tail -n 5 "$run/adw-gtk3.4.err"; exit 1 ;; esac
 for t in $themes; do
 	measure "$t"
 	read -r room shown chooser subtitle close row mark tree places gap wclose wclosed titlebtn titlehover titleactive press \
@@ -750,7 +796,7 @@ for t in $themes; do
 	[ "$titlehover" = titlehover ] || { echo "$t: the default button of a title bar under the pointer is off title-btn-hover: $titlehover"; exit 1; }
 	[ "$titleactive" = titleactive ] || { echo "$t: the default button of a title bar pressed is off title-btn-active: $titleactive"; exit 1; }
 	[ "$press" = bar ] || { echo "$t: a selected places row while pressed loses its bar or colour: $press"; exit 1; }
-	read -r accent hb4 centred4 wclose4 text4 bars4 middle4 subin4 gap4 wcross4 hover4 press4 wclosed4 wclosehb4 whover4 menu4 \
+	read -r accent hb4 centred4 wclose4 text4 bars4 middle4 subin4 gap4 wcross4 hover4 press4 wclosed4 wclosehb4 whover4 menu4 emoji4 \
 		< "$run/$t.4" || { echo "$t: no GTK 4 measure"; tail -n 5 "$run/$t.4.err"; exit 1; }
 	[ "$bars4" = bars ] || { echo "$t: a GTK 4 header bar with something else in it is not 33 px: $bars4"; exit 1; }
 	[ "$middle4" = middle ] || { echo "$t: something in a GTK 4 title bar is not in its middle: $middle4"; exit 1; }
@@ -761,9 +807,11 @@ for t in $themes; do
 	[ "$whover4" = whover ] || { echo "$t: GTK 4 maximize under the pointer is no circle of its symbol's colour at 15 %: $whover4"; exit 1; }
 	read -r chooser4 < "$run/$t.c" || { echo "$t: no measure of GTK 4's file chooser"; tail -n 5 "$run/$t.c.err"; exit 1; }
 	[ "$chooser4" = 33 ] || { echo "$t: the header bar of GTK 4's file chooser is $chooser4 px, not 33"; exit 1; }
-	case ,$menu4, in *,0,*) echo "$t: a menu a GTK 4 title bar opens did not open (its controls: $menu4 px)"; exit 1 ;; esac
+	case ,$menu4,$emoji4, in *,,* | *,0,*) echo "$t: a menu a GTK 4 title bar opens or its emoji chooser did not open: '$menu4' '$emoji4'"; exit 1 ;; esac
 	[ "$menu4" = "$adw_menu" ] || {
 		echo "$t: a button, entry, spin button and subtitle in a menu a GTK 4 title bar opens are $menu4 px, $adw_menu under adw-gtk3"; exit 1; }
+	[ "$emoji4" = "$adw_emoji" ] || {
+		echo "$t: the search entry and a button of the emoji chooser an entry in a GTK 4 title bar opens are $emoji4 px, $adw_emoji under adw-gtk3"; exit 1; }
 	[ "$accent" = accent ] || { echo "$t: GTK 4 draws a suggested button off the theme's accent: $accent"; exit 1; }
 	[ "$hb4" = hb33 ] || { echo "$t: a GTK 4 header bar is not 33 px (32 and the bottom line, as GTK 3's): $hb4"; exit 1; }
 	[ "$centred4" = centred ] || { echo "$t: a button of a GTK 4 title bar is not in its middle: $centred4"; exit 1; }
