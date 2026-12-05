@@ -36,7 +36,9 @@
 #     a menu button, a title with a subtitle (whose glyphs lie whole inside the bar), buttons in a box,
 #     a button and an entry three levels down, a button and a menu button five levels down, an entry
 #     and a spin button linked with a button (all as tall as it), a stack switcher or a search entry
-#     as the title; and the file chooser's bar; each control and the close button stands in its
+#     as the title, and a ladder: a button, an entry, a spin button and a switch, alone and in a
+#     linked group, at each level the rules reach (1, the title, to 6); and the file chooser's bar;
+#     each control and the close button stands in its
 #     middle; a button, an entry, a spin button and a subtitle in a menu the bar opens, and the search
 #     entry and a button of the emoji chooser an entry in the bar opens, are as tall as under adw-gtk3
 #     alone (and both opened); the
@@ -498,6 +500,48 @@ switcher = Gtk.StackSwitcher(stack=stack)
 matrix_bar("switcher", title=switcher, controls=[switcher.get_first_child()])
 title_entry = Gtk.SearchEntry()
 matrix_bar("titleentry", title=title_entry, controls=[title_entry])
+# A ladder: for each level the rules reach (1 to 6 below the box of the bar's middle and ends), a
+# bar with a button, an entry, a spin button and a switch at that level, and a linked group of the
+# same but the switch (a pill of its own, never linked) one level up, so its members are at that level
+# too; at level 1 each stands as the title.
+linked_groups = [linked]
+
+
+def controls():
+    return [Gtk.Button(label="B"), Gtk.Entry(), Gtk.SpinButton.new_with_range(0, 9, 1), Gtk.Switch()]
+
+
+def nest(widget, times):
+    for _ in range(times):
+        widget = boxed(widget)
+    return widget
+
+
+for make in controls():
+    matrix_bar(f"title-{make.get_css_name()}", title=make, controls=[make])
+group = controls()[:3]
+matrix_bar("title-linked", title=boxed(*group, style="linked"), controls=group)
+linked_groups.append(group)
+for level in range(2, 7):
+    alone, group = controls(), controls()[:3]
+    w = Gtk.Window()
+    b = Gtk.HeaderBar()
+    # what is packed at the bar's start stands at level 2
+    if level == 2:
+        for c in alone:
+            b.pack_start(c)
+    elif level == 3:
+        b.pack_start(boxed(*alone))
+        b.pack_start(boxed(*group, style="linked"))
+    else:
+        # a box at level - 2 holds the box of the controls and the linked group, both at level - 1
+        b.pack_start(nest(boxed(boxed(*alone), boxed(*group, style="linked")), level - 4))
+    w.set_titlebar(b)
+    w.set_child(Gtk.Label(label=f"level {level}"))
+    w.present()
+    matrix.append((f"level{level}", b, alone + (group if level > 2 else [])))
+    if level > 2:
+        linked_groups.append(group)
 # A menu the bar opens, with a button, an entry, a spin button and a subtitle in it: their sizes stay
 # libadwaita's
 menu = Gtk.MenuButton(label="Menu")
@@ -599,10 +643,11 @@ def bars33():
 def middle():
     found = [(name, b, c) for name, b, controls in matrix for c in controls] + [("close", bar, find_close(bar))]
     bad = [f"{name}:{centred4(b, c)}" for name, b, c in found if centred4(b, c) != "centred"]
-    # and the entry of a linked group as tall as the button beside it
-    sizes = {c.get_height() for name, b, controls in matrix if name == "linked" for c in controls}
-    if len(sizes) != 1:
-        bad.append("linked:" + "/".join(map(str, sorted(sizes))))
+    # and what stands in a linked group as tall as the button beside it
+    for n, group in enumerate(linked_groups):
+        sizes = {c.get_height() for c in group}
+        if len(sizes) != 1:
+            bad.append(f"linked{n}:" + "/".join(map(str, sorted(sizes))))
     return "middle" if not bad else "nomiddle(" + ",".join(bad) + ")"
 
 
@@ -713,12 +758,18 @@ def report():
             menu.popdown()
             find_css(bar_entry, "text").activate_action("misc.insert-emoji", None)
 
+            # read once the chooser is up (its search entry has a height), or give up after 10 s
+            tries = [50]
+
             def emoji_done():
+                tries[0] -= 1
+                if "0" in in_emoji().split(",") and tries[0] > 0:
+                    return True
                 out.append(in_emoji())
                 print(*out, flush=True)
                 loop.quit()
                 return False
-            GLib.timeout_add(800, emoji_done)
+            GLib.timeout_add(200, emoji_done)
             return False
         if steps[0][0] is not None:
             steps[0][0].set_state_flags(steps[0][1], False)

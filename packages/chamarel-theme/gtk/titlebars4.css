@@ -122,7 +122,7 @@ headerbar > windowhandle > box:not(.start) > :not(popover):not(windowcontrols) >
 headerbar > windowhandle > box:not(.start) > :not(popover):not(windowcontrols) > :not(popover):not(windowcontrols) > :not(popover):not(windowcontrols) > :not(popover):not(windowcontrols) > switch > slider,
 headerbar > windowhandle > box:not(.start) > :not(popover):not(windowcontrols) > :not(popover):not(windowcontrols) > :not(popover):not(windowcontrols) > :not(popover):not(windowcontrols) > :not(popover):not(windowcontrols) > switch > slider {
   min-width: 14px; min-height: 14px; }
-/* What stands in a linked group is as tall as the buttons beside it */
+/* An entry or a spin button in a linked group is as tall as the buttons beside it */
 headerbar > windowhandle > box:not(.start) > .linked > entry,
 headerbar > windowhandle > box:not(.start) > :not(popover):not(windowcontrols) > .linked > entry,
 headerbar > windowhandle > box:not(.start) > :not(popover):not(windowcontrols) > :not(popover):not(windowcontrols) > .linked > entry,
@@ -132,12 +132,7 @@ headerbar > windowhandle > box:not(.start) > .linked > spinbutton,
 headerbar > windowhandle > box:not(.start) > :not(popover):not(windowcontrols) > .linked > spinbutton,
 headerbar > windowhandle > box:not(.start) > :not(popover):not(windowcontrols) > :not(popover):not(windowcontrols) > .linked > spinbutton,
 headerbar > windowhandle > box:not(.start) > :not(popover):not(windowcontrols) > :not(popover):not(windowcontrols) > :not(popover):not(windowcontrols) > .linked > spinbutton,
-headerbar > windowhandle > box:not(.start) > :not(popover):not(windowcontrols) > :not(popover):not(windowcontrols) > :not(popover):not(windowcontrols) > :not(popover):not(windowcontrols) > .linked > spinbutton,
-headerbar > windowhandle > box:not(.start) > .linked > switch,
-headerbar > windowhandle > box:not(.start) > :not(popover):not(windowcontrols) > .linked > switch,
-headerbar > windowhandle > box:not(.start) > :not(popover):not(windowcontrols) > :not(popover):not(windowcontrols) > .linked > switch,
-headerbar > windowhandle > box:not(.start) > :not(popover):not(windowcontrols) > :not(popover):not(windowcontrols) > :not(popover):not(windowcontrols) > .linked > switch,
-headerbar > windowhandle > box:not(.start) > :not(popover):not(windowcontrols) > :not(popover):not(windowcontrols) > :not(popover):not(windowcontrols) > :not(popover):not(windowcontrols) > .linked > switch {
+headerbar > windowhandle > box:not(.start) > :not(popover):not(windowcontrols) > :not(popover):not(windowcontrols) > :not(popover):not(windowcontrols) > :not(popover):not(windowcontrols) > .linked > spinbutton {
   margin-top: 6px; margin-bottom: 5px; }
 /* A subtitle under the title is smaller, as GTK 3's, so the title and the subtitle fit in the bar */
 headerbar > windowhandle > box:not(.start) > .subtitle,
