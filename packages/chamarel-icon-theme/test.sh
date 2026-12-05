@@ -117,7 +117,9 @@ fi
 # One paper everywhere, no white left: every folder of Tela's (an icon holding Tela's sheet path or the
 # folder colour; Kora's folders hold neither) and our home and desktop draw their sheet and symbol in
 # the paper (a symbol in currentColor takes the colour of its class) and keep no other light colour
-# (every channel at least F0, in any spelling: #fff, #ffffffff, rgb(255, 255, 255), white).
+# (every channel at least F0, in any spelling: #fff, #ffffffff, rgb(255, 255, 255), white). The check
+# reads the SVG it knows (shapes, groups, gradients, one-class style rules) and refuses the rest:
+# exit 2, could not check, and the icon named.
 folder=$(sed -n 's/^folder=//p' /pkg/colours); paper=$(sed -n 's/^paper=//p' /pkg/colours)
 [ -n "$folder" ] && [ -n "$paper" ] || { echo "no folder or paper in /pkg/colours"; exit 2; }
 rc=0; python3 -I - "$p" "$folder" "$paper" > /tmp/paper <<'EOF' || rc=$?
@@ -127,102 +129,124 @@ places, folder, paper = sys.argv[1], sys.argv[2].upper(), sys.argv[3].upper()
 SHEET = 'd="m11.016 13.984'
 
 
-def colours(text):
-    for m in re.finditer(r"#([0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![0-9a-fA-F])", text):
-        h = m.group(1)
-        h = "".join(c * 2 for c in h[:3]) if len(h) in (3, 4) else h[:6]
-        yield m.group(0), h.upper()
-    for m in re.finditer(r"rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)", text):
-        yield m.group(0), "%02X%02X%02X" % tuple(min(int(v), 255) for v in m.groups())
-    for m in re.finditer(r"\bwhite\b", text, re.I):
-        yield m.group(0), "FFFFFF"
-
-
-def light(h):
-    return all(int(h[i:i + 2], 16) >= 0xF0 for i in (0, 2, 4))
-
-
-SHAPES = {"path", "rect", "circle", "ellipse", "polygon", "polyline", "use"}
-
-
-# what is defined to be drawn elsewhere, or not drawn at all: never judged where it stands
-UNDRAWN = {"defs", "clipPath", "mask", "symbol", "pattern", "linearGradient", "radialGradient", "style", "title", "metadata"}
+SVG = "{http://www.w3.org/2000/svg}"
+# What the check reads, by element: anything else in SVG's namespace is refused (elements of other
+# namespaces, an editor's notes, are not drawn and are passed over).
+SHAPES = {"path", "rect", "circle", "ellipse", "polygon", "polyline"}
+GROUPS = {"svg", "g"}
+DEFINITIONS = {"defs", "linearGradient", "radialGradient", "stop"}
+QUIET = {"title", "desc", "metadata", "style"}
+PAINT = ("fill", "stroke", "color", "stop-color")
 NAMED = {"white": "#FFFFFF", "black": "#000000"}
 
 
-def norm(value):
-    # a colour as #RRGGBB, however written (#rgb, #rgba, #rrggbbaa, rgb(), white, black); else as is
+class Unread(Exception):
+    # SVG the check does not read: refused rather than guessed at
+    pass
+
+
+def norm(value, where):
+    # a paint as #RRGGBB (from #rgb, #rgba, #rrggbbaa, rgb(), white, black), none, currentcolor or a
+    # url(#id); anything else (inherit, !important, a percentage, another name) is refused
     v = value.strip()
     m = re.fullmatch(r"#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})", v)
     if m:
         h = m.group(1)
         return "#" + ("".join(c * 2 for c in h[:3]) if len(h) in (3, 4) else h[:6]).upper()
-    m = re.fullmatch(r"rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+).*\)", v)
+    m = re.fullmatch(r"rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(,\s*[\d.]+\s*)?\)", v)
     if m:
-        return "#%02X%02X%02X" % tuple(min(int(x), 255) for x in m.groups())
-    return NAMED.get(v.lower(), v.upper())
+        return "#%02X%02X%02X" % tuple(min(int(x), 255) for x in m.groups()[:3])
+    if v.lower() in NAMED:
+        return NAMED[v.lower()]
+    if v.lower() in ("none", "currentcolor"):
+        return v.lower()
+    if re.fullmatch(r"url\(#[\w.-]+\)", v):
+        return v
+    raise Unread(f"{where}: '{value.strip()}'")
 
 
-def unread(text):
-    # what of SVG this check does not read: it reads fills and colours set on shapes and groups,
-    # by attribute, inline style or a style sheet rule for one class. Anything else (a shape drawn
-    # through <use> or <symbol>, a rule for more than one class, !important, inherit) it refuses
-    # rather than guesses: a new release of Tela, or an icon of ours, written so is to be looked at
-    # by hand and the check taught.
-    found = []
-    for tag in ("use", "symbol"):
-        if re.search(r"<%s\b" % tag, text):
-            found.append(f"<{tag}>")
-    for sheet in re.findall(r"<style\b[^>]*>(.*?)</style>", text, re.S):
-        for selector in re.findall(r"([^{}]*)\{", sheet):
-            if not re.fullmatch(r"\s*\.[A-Za-z][\w-]*\s*", selector):
-                found.append(f"a style rule for '{selector.strip()}'")
-    for word in ("!important", "inherit"):
-        if word in text:
-            found.append(word)
-    return found
+def declarations(body, where):
+    # "prop: value; ..." with every paint normalised; !important and inherit refused
+    out = {}
+    for d in body.split(";"):
+        if not d.strip():
+            continue
+        if ":" not in d:
+            raise Unread(f"{where}: '{d.strip()}'")
+        k, v = (x.strip() for x in d.split(":", 1))
+        if "!" in v or v.lower() == "inherit":
+            raise Unread(f"{where}: '{k}: {v}'")
+        out[k] = norm(v, f"{k} in {where}") if k in PAINT else v
+    return out
 
 
-def drawn(text):
-    # what each shape of the icon is filled with, as SVG draws it: for fill and color an inline
-    # style wins over a rule of the icon's style sheet for the element's class, which wins over a
-    # presentation attribute, which wins over what the parent passes down; currentColor is the color
-    # there. Yields ("sheet", fill) for Tela's sheet and ("symbol", fill) for every shape in or of
-    # the ColorScheme-Background class (the symbol), unless it is not filled at all.
+def sheet_rules(root):
+    # the icon's style sheet: rules for one class each, read once comments are taken out
     rules = {}
-    for cls, body in re.findall(r"\.([A-Za-z][\w-]*)\s*\{([^}]*)\}", text):
-        rules.setdefault(cls, {}).update(
-            (k.strip(), v.strip()) for k, v in (d.split(":", 1) for d in body.split(";") if ":" in d))
+    for style in (el for el in root.iter() if el.tag in (SVG + "style", "style")):
+        body = re.sub(r"/\*.*?\*/", "", style.text or "", flags=re.S)
+        for selector, block in re.findall(r"([^{}]*)\{([^{}]*)\}", body):
+            if not re.fullmatch(r"\.[A-Za-z][\w-]*", selector.strip()):
+                raise Unread(f"a style rule for '{selector.strip()}'")
+            rules.setdefault(selector.strip()[1:], {}).update(declarations(block, f"rule {selector.strip()}"))
+        rest = re.sub(r"([^{}]*)\{([^{}]*)\}", "", body).strip()
+        if rest:
+            raise Unread(f"style sheet text '{rest[:40]}'")
+    return rules
 
-    def walk(el, fill, color, symbol):
+
+def drawn(root):
+    # every paint of the icon, normalised ("paint", value), and what its sheet and its symbol are
+    # painted with, as SVG draws them: an inline style wins over the style sheet's rule for the
+    # element's class, which wins over a presentation attribute, which wins over what the parent
+    # passes down; currentcolor is the color there. ("sheet", fill) for Tela's sheet, ("symbol
+    # fill"/"symbol stroke", paint) for every shape in or of the ColorScheme-Background class.
+    rules = sheet_rules(root)
+
+    def walk(el, fill, stroke, color, symbol, drawing):
+        if not el.tag.startswith(SVG) and el.tag.startswith("{"):
+            return  # another namespace: not drawn
         tag = el.tag.split("}")[-1]
-        if tag in UNDRAWN:
+        if tag not in SHAPES | GROUPS | DEFINITIONS | QUIET:
+            raise Unread(f"<{tag}>")
+        if tag in QUIET:
             return
-        inline = dict((k.strip(), v.strip()) for k, v in (d.split(":", 1) for d in el.get("style", "").split(";") if ":" in d))
+        inline = declarations(el.get("style", ""), f"<{tag}> style")
         by_class = {}
         for c in el.get("class", "").split():
             by_class.update(rules.get(c, {}))
             symbol = symbol or c == "ColorScheme-Background"
+        attrs = {k: norm(el.attrib[k], f"{k} of <{tag}>") for k in PAINT if k in el.attrib}
+        for v in list(inline.values()) + list(by_class.values()) + list(attrs.values()):
+            if isinstance(v, str) and v.startswith("#"):
+                yield "paint", v
 
         def value(prop, inherited):
-            for source in (inline, by_class, el.attrib):
+            for source in (inline, by_class, attrs):
                 if prop in source:
                     return source[prop]
             return inherited
-        color = value("color", color)
-        fill = value("fill", fill)
-        if tag in SHAPES and fill.lower() != "none":
-            painted = norm(color if fill.lower() == "currentcolor" else fill)
-            if el.get("d", "").startswith(SHEET[len('d="'):]):
-                yield "sheet", painted
-            elif symbol:
-                yield "symbol", painted
+        color, fill, stroke = value("color", color), value("fill", fill), value("stroke", stroke)
+        drawing = drawing and tag not in DEFINITIONS
+        if drawing and tag in SHAPES:
+            for kind, paint in (("fill", fill), ("stroke", stroke)):
+                if paint == "none":
+                    continue
+                painted = color if paint == "currentcolor" else paint
+                if kind == "fill" and el.get("d", "").startswith(SHEET[len('d="'):]):
+                    yield "sheet", painted
+                elif symbol:
+                    yield f"symbol {kind}", painted
         for child in el:
-            yield from walk(child, fill, color, symbol)
-    yield from walk(ET.fromstring(text), "#000000", "#000000", False)
+            yield from walk(child, fill, stroke, color, symbol, drawing)
+    yield from walk(root, "#000000", "none", "#000000", False, True)
 
 
-n, bad = 0, []
+def light(h):
+    return all(int(h[i:i + 2], 16) >= 0xF0 for i in (1, 3, 5))
+
+
+n, bad, unchecked = 0, [], []
 for name in sorted(os.listdir(places)):
     f = os.path.join(places, name)
     if not name.endswith(".svg") or os.path.islink(f):
@@ -231,32 +255,32 @@ for name in sorted(os.listdir(places)):
     if SHEET not in text and folder not in text.upper():
         continue
     n += 1
-    for spelled, h in colours(text):
-        if light(h) and "#" + h != paper:
-            bad.append(f"{name}: a light colour {spelled}")
-    # every shape, not paths alone: Tela draws some symbols as groups or rectangles
-    refused = unread(text)
-    if refused:
-        bad.append(f"{name}: SVG the check does not read ({', '.join(refused)}): look at it by hand, teach the check")
-        continue
     try:
-        for part, painted in drawn(text):
-            if not re.fullmatch(r"#[0-9A-F]{6}", painted):
-                bad.append(f"{name}: the {part} is filled with '{painted}', which the check does not read: look at it by hand")
+        for part, painted in drawn(ET.fromstring(text)):
+            if part == "paint":
+                if light(painted) and painted != paper:
+                    bad.append(f"{name}: a light colour {painted}")
+            elif not painted.startswith("#"):
+                bad.append(f"{name}: the {part} is {painted}")
             elif painted != paper:
                 bad.append(f"{name}: the {part} is {painted}")
-    except ET.ParseError as e:  # an icon that is not well-formed XML is named, and the rest still checked
-        bad.append(f"{name}: not readable as XML: {e}")
-    except Exception as e:  # and a failure of the check itself is called that, not the icon's
-        bad.append(f"{name}: the check failed on it: {type(e).__name__}: {e}")
+    except ET.ParseError as e:
+        unchecked.append(f"{name}: not readable as XML: {e}")
+    except Unread as e:
+        unchecked.append(f"{name}: SVG the check does not read ({e}): look at it by hand, teach the check")
+    except Exception as e:  # a failure of the check itself is called that, not the icon's
+        unchecked.append(f"{name}: the check failed on it: {type(e).__name__}: {e}")
 print(n)
 for b in bad:
-    print(b)
-sys.exit(1 if bad else 0)
+    print("bad " + b)
+for u in unchecked:
+    print("unchecked " + u)
+sys.exit(2 if unchecked else 1 if bad else 0)
 EOF
 # (a failure to read the folders prints no count, which the next line refuses)
 [ "$(sed -n 1p /tmp/paper)" -gt 60 ] || { echo "too few folders to check: $(sed -n 1p /tmp/paper)"; exit 2; }
-[ "$rc" = 0 ] || { echo "the folders are not one paper ($paper):"; sed 1d /tmp/paper | head -n 20; exit 1; }
+[ "$rc" != 2 ] || { echo "could not check the folders:"; sed -n 's/^unchecked //p' /tmp/paper | head -n 20; exit 2; }
+[ "$rc" = 0 ] || { echo "the folders are not one paper ($paper):"; sed -n 's/^bad //p' /tmp/paper | head -n 20; exit 1; }
 # The trash is ours, never Tela's (the owner turned Tela's down).
 ! grep -q 'ColorScheme' "$p/user-trash.svg" || { echo "the trash is Tela's"; exit 1; }
 # GTK fills every shape of a symbolic icon with the text colour, so a stroked line would come out
