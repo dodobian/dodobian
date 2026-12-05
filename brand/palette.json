@@ -113,12 +113,20 @@
       "border-on":           { "color": "#7B705E",      "use": "border of the active window: a dark warm sand, quieter than the focus colour" }
     }
   },
+  "alpha-decor": {
+    "shadow/33": "the shadow of the active window: nothing is drawn on it",
+    "shadow/22": "the shadow of an inactive window: nothing is drawn on it",
+    "win/80": "the snapping preview: a tint over the windows, its outline (primary) marks it",
+    "win/00": "the end of the waybar attention fade: nothing is left to read",
+    "text/00": "the end of the waybar attention fade: nothing is left to read",
+    "primary/00": "the end of the waybar attention fade: nothing is left to read"
+  },
   "pairs": {
     "light": [
       ["text", "view", "text"], ["text", "win", "text"], ["text", "panel", "text"], ["text", "side", "text"],
       ["text", "btn", "text"], ["text", "hover", "text"],
       ["muted", "view", "text"], ["muted", "win", "text"], ["muted", "panel", "text"], ["muted", "btn", "text"],
-      ["title-fg", "title-on", "text"], ["title-fg-off", "title", "text"],
+      ["title-fg", "title-on", "text"], ["title-fg", "title-fg/33 over title-on", "graphic"], ["title-fg-off", "title", "text"],
       ["sel-fg", "sel", "text"], ["sel-mark", "sel", "graphic"], ["sel-border", "btn", "graphic"],
       ["on-primary", "primary", "text"], ["primary", "view", "graphic"], ["primary", "panel", "graphic"],
       ["on-attention", "attention", "text"], ["attention", "title-on", "graphic"],
@@ -130,7 +138,7 @@
       ["text", "view", "text"], ["text", "win", "text"], ["text", "panel", "text"], ["text", "side", "text"],
       ["text", "btn", "text"], ["text", "hover", "text"],
       ["muted", "view", "text"], ["muted", "win", "text"], ["muted", "panel", "text"], ["muted", "btn", "text"],
-      ["title-fg", "title-on", "text"], ["title-fg-off", "title", "text"],
+      ["title-fg", "title-on", "text"], ["title-fg", "title-fg/33 over title-on", "graphic"], ["title-fg-off", "title", "text"],
       ["sel-fg", "sel", "text"], ["sel-mark", "sel", "graphic"], ["sel-border", "btn", "graphic"],
       ["on-primary", "primary", "text"], ["primary", "view", "graphic"], ["primary", "panel", "graphic"],
       ["on-attention", "attention", "text"], ["attention", "panel", "graphic"],

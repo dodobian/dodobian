@@ -101,6 +101,8 @@ commit "neither brand/ nor packages/ staged: the check does not run" pass "docs:
 git rm -q brand/stale
 git commit -q --no-verify -m "chore: no stale theme"
 put brand/tools/plain.txt "x"
+# A failing test script in the working tree only: the commit has none, so nothing is run.
+printf '#!/bin/sh\nexit 1\n' >brand/tools/test-theme.sh && chmod +x brand/tools/test-theme.sh
 commit "brand/tools/ staged without its tests in the commit: goes through" pass "chore: a note, no tool tests"
 # A stand-in for the theme tool tests that fails when brand/tools/fail exists in the snapshot.
 # shellcheck disable=SC2016 # the stand-in is text; $0 must stay literal
@@ -113,6 +115,9 @@ put brand/tools/fail "x"
 commit "brand/tools/ staged, the theme tool tests fail: refused" fail "chore: break the theme tool"
 put brand/tools/note.txt "x"
 commit "brand/tools/ staged, the theme tool tests pass: goes through" pass "chore: a note in brand/tools"
+put brand/tools/note.txt "y"
+printf 'x\n' >brand/tools/fail
+commit "the working tree fails the theme tool tests, the index does not: goes through" pass "chore: the index decides the tool tests"
 put brand/tools/fail "x"
 git commit -q --no-verify -m "chore: a failing theme tool test, past the hook"
 put brand/palette.json '{"n": 2}'

@@ -12,16 +12,24 @@ A template names roles, never colours:
     @@primary@@           #0E6E73
     @@shadow/66@@         #0E262066   (hex alpha appended, for labwc)
     @@primary rgba 0@@    rgba(14,110,115,0)   (for GTK CSS, which has no #RRGGBBAA)
+    @@term-bg alpha 0.9@@ 0.9         (the opacity alone, for a program that takes it apart)
 
 --check fails when a template holds a colour literal, names an unknown role, a role is used
 by no template, a role points to a missing brand colour, or an output differs from what the
-templates give (someone edited a generated file, or forgot to run this tool).
+templates give (someone edited a generated file, or forgot to run this tool). Write mode
+refuses the same way and then writes nothing.
 
 Both modes also check contrast (WCAG 2): "pairs" lists, per variant, [foreground, background,
-kind] of roles drawn on each other, and each pair must reach its kind's ratio: "text" 4.5 (body
-text), "graphic" 3.0 (symbols, borders, focus marks). Where a variant has terminal roles, ANSI
-black, bright black, white and bright white must go from dark to light in that order, or programs
-that draw black on white (mc, htop, status lines) lose their text.
+kind] of colours drawn on each other, and each pair must reach its kind's ratio: "text" 4.5 (body
+text), "graphic" 3.0 (symbols, borders, focus marks). Every variant has pairs. A colour in a pair
+is a role, or a translucent role over what lies under it: "title-fg/33 over title-on" (a role or
+#RRGGBB under it; an opacity given as 0.9 counts as its nearest /AA, here /E6). A role drawn
+translucent is never judged as if it were solid: every translucent use in a template (role and
+opacity) is judged by a pair over what lies under it, or is listed in "alpha-decor" with the reason
+nothing has to read on it (a shadow, a fade). A pair or a decor entry no template draws is refused.
+Where a variant has terminal roles, ANSI black, bright black, white and bright white must go from
+dark to light in that order, or programs that draw black on white (mc, htop, status lines) lose
+their text.
 """
 import json
 import re
@@ -31,27 +39,44 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PALETTE = ROOT / "brand" / "palette.json"
 
-HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
-TOKEN = re.compile(r"@@([a-z][a-z0-9-]*)(?:/([0-9A-Fa-f]{2})|\s+rgba\s+([0-9.]+))?@@")
+HEX = re.compile(r"#[0-9A-Fa-f]{6}")  # always fullmatch: "$" would let a trailing newline through
+TOKEN = re.compile(r"@@([a-z][a-z0-9-]*)(?:/([0-9A-Fa-f]{2})|\s+(rgba|alpha)\s+([0-9.]+))?@@")
+OPACITY = re.compile(r"0|1|0?\.[0-9]+|1\.0+")
+# A colour in a pair: a role, or a translucent role over a role or #RRGGBB.
+ITEM = re.compile(r"([a-z][a-z0-9-]*)(?:/([0-9A-F]{2}) over (#[0-9A-F]{6}|[a-z][a-z0-9-]*))?")
 # Colour literals a template must not hold. "#taskbar" is a CSS id, not a colour: a hex run
-# counts only when no name character follows it.
-LITERAL = re.compile(r"#[0-9A-Fa-f]{3,8}(?![0-9A-Za-z_-])|\brgba?\s*\(|\bhsla?\s*\(")
+# counts only when no name character follows it. Any length: GTK and xfce also read 12 digits.
+LITERAL = re.compile(r"#[0-9A-Fa-f]{3,}(?![0-9A-Za-z_-])"
+                     r"|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color-mix|color)\s*\(")
 # Least contrast per kind of pair (WCAG 2: 1.4.3 for text, 1.4.11 for graphics).
 KINDS = {"text": 4.5, "graphic": 3.0}
 # Dark to light, as terminal programs expect whatever the background.
 ANSI_ORDER = ("ansi-black", "ansi-bright-black", "ansi-white", "ansi-bright-white")
 
 
+def no_duplicates(pairs: list) -> dict:
+    keys = [k for k, _ in pairs]
+    for k in keys:
+        if keys.count(k) > 1:
+            raise ValueError(f"key '{k}' given twice")
+    return dict(pairs)
+
+
 def resolve_roles(palette: dict, variant: str, errors: list) -> dict:
     brand = palette["brand"]
     roles = {}
     for name, role in palette["variants"][variant].items():
-        value = role["color"]
-        if not HEX.match(value):
+        value = role.get("color") if isinstance(role, dict) else None
+        if not isinstance(value, str):
+            errors.append(f"{variant}/{name}: no \"color\"")
+            continue
+        if not HEX.fullmatch(value):
             if value not in brand:
-                errors.append(f"{variant}/{name}: '{value}' is neither a hex colour nor a brand colour")
+                errors.append(f"{variant}/{name}: {value!r} is neither a hex colour nor a brand colour")
                 continue
             value = brand[value]
+            if not HEX.fullmatch(value):
+                continue  # the brand colour is refused on its own line
         roles[name] = value.upper()
     return roles
 
@@ -70,26 +95,86 @@ def contrast(a: str, b: str) -> float:
     return (la + 0.05) / (lb + 0.05)
 
 
-def check_pairs(palette: dict, roles: dict, errors: list) -> None:
-    for variant, pairs in palette.get("pairs", {}).items():
+def over(top: str, alpha: str, under: str) -> str:
+    """#RRGGBB of top at opacity alpha (hex AA) laid over under, as a compositor blends them."""
+    a = int(alpha, 16) / 255
+    t = [int(top[i:i + 2], 16) for i in (1, 3, 5)]
+    u = [int(under[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x * a + y * (1 - a)):02X}" for x, y in zip(t, u))
+
+
+def opacity_hex(value: str) -> str:
+    return f"{round(float(value) * 255):02X}"
+
+
+def check_shape(palette: dict, roles: dict, errors: list) -> None:
+    """Pairs and targets that name what does not exist: refused before anything is computed."""
+    pairs = palette.get("pairs", {})
+    for variant in roles:
+        if not pairs.get(variant):
+            errors.append(f"pairs/{variant}: no pairs: every variant is checked for contrast")
+    for variant, items in pairs.items():
         if variant not in roles:
             errors.append(f"pairs/{variant}: no such variant")
             continue
-        for pair in pairs:
+        for pair in items:
             if not (isinstance(pair, list) and len(pair) == 3):
                 errors.append(f"pairs/{variant}: {pair!r} is not [foreground, background, kind]")
                 continue
-            fg, bg, kind = pair
-            missing = [r for r in (fg, bg) if r not in roles[variant]]
-            if missing:
-                errors.append(f"pairs/{variant}: unknown role '{missing[0]}'")
-                continue
-            if kind not in KINDS:
-                errors.append(f"pairs/{variant}: kind '{kind}' is not one of {', '.join(KINDS)}")
-                continue
-            ratio = contrast(roles[variant][fg], roles[variant][bg])
+            if not isinstance(pair[2], str) or pair[2] not in KINDS:
+                errors.append(f"pairs/{variant}: kind {pair[2]!r} is not one of {', '.join(KINDS)}")
+            for item in pair[:2]:
+                m = ITEM.fullmatch(item) if isinstance(item, str) else None
+                if not m:
+                    errors.append(f"pairs/{variant}: {item!r} is not a role or 'role/AA over role or #RRGGBB'")
+                    continue
+                for name in (m.group(1), m.group(3)):
+                    if name and not name.startswith("#") and name not in roles[variant]:
+                        errors.append(f"pairs/{variant}: unknown role '{name}'")
+    seen = set()
+    for t in palette["targets"]:
+        fields = [t.get(k) for k in ("template", "output", "variant", "comment")]
+        if not all(isinstance(f, str) for f in fields):
+            errors.append(f"targets: {t!r} needs template, output, variant and comment as text")
+            continue
+        if t["variant"] not in roles:
+            errors.append(f"targets: {t['output']}: no such variant '{t['variant']}'")
+        if t["output"] in seen:
+            errors.append(f"targets: {t['output']} is listed twice: one output, one template and variant")
+        seen.add(t["output"])
+    decor = palette.get("alpha-decor", {})
+    if not isinstance(decor, dict) or not all(isinstance(v, str) and v.strip() for v in decor.values()):
+        errors.append("alpha-decor: each entry is \"role/AA\": \"why nothing has to read on it\"")
+
+
+def colour(item: str, r: dict) -> tuple:
+    """(#RRGGBB, "role/AA" or None) of a pair item already checked by check_shape."""
+    name, alpha, under = ITEM.fullmatch(item).groups()
+    if not alpha:
+        return r[name], None
+    return over(r[name], alpha, under if under.startswith("#") else r[under]), f"{name}/{alpha}"
+
+
+def check_pairs(palette: dict, roles: dict, drawn: dict, errors: list) -> None:
+    decor = palette.get("alpha-decor", {})
+    for variant, pairs in palette.get("pairs", {}).items():
+        judged = set()
+        for fg, bg, kind in pairs:
+            (a, ka), (b, kb) = colour(fg, roles[variant]), colour(bg, roles[variant])
+            for k in (ka, kb):
+                if k and k not in drawn[variant]:
+                    errors.append(f"pairs/{variant}: {k} is drawn by no template of {variant}; remove the pair")
+                judged.add(k)
+            ratio = contrast(a, b)
             if ratio < KINDS[kind]:
                 errors.append(f"{variant}: {fg} on {bg} = {ratio:.2f} < {KINDS[kind]} ({kind})")
+        for k, where in sorted(drawn[variant].items()):
+            if k not in judged and k not in decor:
+                errors.append(f"{where}: {k} is translucent in {variant} and judged by no pair: add a pair"
+                              f" '{k} over <what lies under it>' or list it in alpha-decor with the reason")
+    for k in sorted(decor):
+        if not any(k in d for d in drawn.values()):
+            errors.append(f"alpha-decor: {k} is drawn by no template; remove it")
 
 
 def check_ansi(roles: dict, errors: list) -> None:
@@ -100,19 +185,26 @@ def check_ansi(roles: dict, errors: list) -> None:
                 errors.append(f"{variant}: {darker} must be darker than {lighter}")
 
 
-def fill(text: str, roles: dict, where: str, used: set, errors: list) -> str:
+def fill(text: str, roles: dict, where: str, used: set, drawn: dict, errors: list) -> str:
     def sub(m):
-        name, alpha, rgba = m.group(1), m.group(2), m.group(3)
+        name, alpha, form, value = m.groups()
         if name not in roles:
             errors.append(f"{where}: unknown role '{name}'")
             return m.group(0)
         used.add(name)
         hex6 = roles[name]
         if alpha:
+            drawn.setdefault(f"{name}/{alpha.upper()}", where)
             return hex6 + alpha.upper()
-        if rgba:
+        if form:
+            if not OPACITY.fullmatch(value):
+                errors.append(f"{where}: opacity '{value}' of '{name}' is not a number from 0 to 1")
+                return m.group(0)
+            drawn.setdefault(f"{name}/{opacity_hex(value)}", where)
+            if form == "alpha":
+                return value
             r, g, b = (int(hex6[i:i + 2], 16) for i in (1, 3, 5))
-            return f"rgba({r},{g},{b},{rgba})"
+            return f"rgba({r},{g},{b},{value})"
         return hex6
 
     for n, line in enumerate(text.splitlines(), 1):
@@ -132,40 +224,56 @@ def stamp(text: str, template: str, comment: str) -> str:
     return f"{first}\n{note}\n{rest}"
 
 
-def main() -> int:
-    check = "--check" in sys.argv[1:]
-    palette = json.loads(PALETTE.read_text())
-    errors = []
-    for name, value in palette["brand"].items():
-        if not HEX.match(value):
-            errors.append(f"brand/{name}: '{value}' is not #RRGGBB")
-
-    roles = {v: resolve_roles(palette, v, errors) for v in palette["variants"]}
-    check_pairs(palette, roles, errors)
-    check_ansi(roles, errors)
-    used = {v: set() for v in palette["variants"]}
-    stale = []
-    for t in palette["targets"]:
-        template, output, variant = ROOT / t["template"], ROOT / t["output"], t["variant"]
-        text = fill(template.read_text(), roles[variant], t["template"], used[variant], errors)
-        text = stamp(text, t["template"], t["comment"])
-        if check:
-            if not output.exists() or output.read_text() != text:
-                stale.append(t["output"])
-        elif not errors:
-            output.write_text(text)
-
-    for variant, names in roles.items():
-        for name in sorted(set(names) - used[variant]):
-            errors.append(f"{variant}/{name}: role used by no template; remove it or use it")
-
+def report(errors: list, stale: list) -> int:
     for e in errors:
         print(f"theme: {e}", file=sys.stderr)
     for s in stale:
         print(f"theme: {s} is out of date: run python3 brand/tools/theme.py", file=sys.stderr)
+    return 1
+
+
+def main() -> int:
+    check = "--check" in sys.argv[1:]
+    try:
+        palette = json.loads(PALETTE.read_text(), object_pairs_hook=no_duplicates)
+    except ValueError as e:
+        return report([f"{PALETTE.relative_to(ROOT)}: {e}"], [])
+    errors = []
+    for name, value in palette["brand"].items():
+        if not isinstance(value, str) or not HEX.fullmatch(value):
+            errors.append(f"brand/{name}: {value!r} is not #RRGGBB")
+
+    roles = {v: resolve_roles(palette, v, errors) for v in palette["variants"]}
+    check_shape(palette, roles, errors)
+    if errors:
+        return report(errors, [])  # nothing below can be computed from a broken palette
+
+    used = {v: set() for v in roles}
+    drawn = {v: {} for v in roles}
+    outputs = []
+    for t in palette["targets"]:
+        template, output, variant = ROOT / t["template"], ROOT / t["output"], t["variant"]
+        if not template.is_file():
+            errors.append(f"targets: {t['template']} does not exist")
+            continue
+        text = fill(template.read_text(), roles[variant], t["template"], used[variant], drawn[variant], errors)
+        outputs.append((t["output"], output, stamp(text, t["template"], t["comment"])))
+    check_pairs(palette, roles, drawn, errors)
+    check_ansi(roles, errors)
+    for variant, names in roles.items():
+        for name in sorted(set(names) - used[variant]):
+            errors.append(f"{variant}/{name}: role used by no template; remove it or use it")
+
+    stale = [name for name, path, text in outputs
+             if check and (not path.is_file() or path.read_text() != text)]
     if errors or stale:
-        return 1
-    print("theme: ok" if check else f"theme: wrote {len(palette['targets'])} files")
+        return report(errors, stale)
+    if check:
+        print("theme: ok")
+        return 0
+    for _, path, text in outputs:
+        path.write_text(text)
+    print(f"theme: wrote {len(outputs)} files")
     return 0
 
 

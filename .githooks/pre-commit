@@ -82,7 +82,7 @@ if [ -n "$theme" ]; then
 		refuse "python3 is missing: the theme check did NOT run"
 	elif ! python3 "$snap/brand/tools/theme.py" --check >"$logs/theme" 2>&1; then
 		cat "$logs/theme" >&2
-		refuse "the theme check failed (above): regenerate with brand/tools/theme.py and stage the result"
+		refuse "the theme check failed (above): fix what it names; an output out of date is regenerated with brand/tools/theme.py and staged"
 	fi
 	if ! changes brand/tools/; then
 		:
