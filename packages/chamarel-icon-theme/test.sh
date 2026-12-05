@@ -122,6 +122,7 @@ folder=$(sed -n 's/^folder=//p' /pkg/colours); paper=$(sed -n 's/^paper=//p' /pk
 [ -n "$folder" ] && [ -n "$paper" ] || { echo "no folder or paper in /pkg/colours"; exit 2; }
 rc=0; python3 -I - "$p" "$folder" "$paper" > /tmp/paper <<'EOF' || rc=$?
 import os, re, sys
+import xml.etree.ElementTree as ET
 places, folder, paper = sys.argv[1], sys.argv[2].upper(), sys.argv[3].upper()
 SHEET = 'd="m11.016 13.984'
 
@@ -162,13 +163,32 @@ def norm(value):
     return NAMED.get(v.lower(), v.upper())
 
 
+def unread(text):
+    # what of SVG this check does not read: it reads fills and colours set on shapes and groups,
+    # by attribute, inline style or a style sheet rule for one class. Anything else (a shape drawn
+    # through <use> or <symbol>, a rule for more than one class, !important, inherit) it refuses
+    # rather than guesses: a new release of Tela, or an icon of ours, written so is to be looked at
+    # by hand and the check taught.
+    found = []
+    for tag in ("use", "symbol"):
+        if re.search(r"<%s\b" % tag, text):
+            found.append(f"<{tag}>")
+    for sheet in re.findall(r"<style\b[^>]*>(.*?)</style>", text, re.S):
+        for selector in re.findall(r"([^{}]*)\{", sheet):
+            if not re.fullmatch(r"\s*\.[A-Za-z][\w-]*\s*", selector):
+                found.append(f"a style rule for '{selector.strip()}'")
+    for word in ("!important", "inherit"):
+        if word in text:
+            found.append(word)
+    return found
+
+
 def drawn(text):
     # what each shape of the icon is filled with, as SVG draws it: for fill and color an inline
     # style wins over a rule of the icon's style sheet for the element's class, which wins over a
     # presentation attribute, which wins over what the parent passes down; currentColor is the color
     # there. Yields ("sheet", fill) for Tela's sheet and ("symbol", fill) for every shape in or of
     # the ColorScheme-Background class (the symbol), unless it is not filled at all.
-    import xml.etree.ElementTree as ET
     rules = {}
     for cls, body in re.findall(r"\.([A-Za-z][\w-]*)\s*\{([^}]*)\}", text):
         rules.setdefault(cls, {}).update(
@@ -215,12 +235,20 @@ for name in sorted(os.listdir(places)):
         if light(h) and "#" + h != paper:
             bad.append(f"{name}: a light colour {spelled}")
     # every shape, not paths alone: Tela draws some symbols as groups or rectangles
+    refused = unread(text)
+    if refused:
+        bad.append(f"{name}: SVG the check does not read ({', '.join(refused)}): look at it by hand, teach the check")
+        continue
     try:
         for part, painted in drawn(text):
-            if painted != paper:
+            if not re.fullmatch(r"#[0-9A-F]{6}", painted):
+                bad.append(f"{name}: the {part} is filled with '{painted}', which the check does not read: look at it by hand")
+            elif painted != paper:
                 bad.append(f"{name}: the {part} is {painted}")
-    except Exception as e:  # an icon that is not well-formed XML is named, and the rest still checked
+    except ET.ParseError as e:  # an icon that is not well-formed XML is named, and the rest still checked
         bad.append(f"{name}: not readable as XML: {e}")
+    except Exception as e:  # and a failure of the check itself is called that, not the icon's
+        bad.append(f"{name}: the check failed on it: {type(e).__name__}: {e}")
 print(n)
 for b in bad:
     print(b)
