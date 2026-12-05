@@ -16,9 +16,9 @@ chamarel-theme (0.2.0) unstable; urgency=medium
   * The circle under the pointer on a title-bar button is fainter, so the
     button of an inactive window still reads on it at night.
   * The default button of a title bar (a dialog's Open or Save) is a light
-    sea with dark text, day and night: it took the accent, which by day is
-    the title bar's own sea. In GTK 4, accent text in a title bar takes the
-    bar's text colour.
+    sea with dark text, day and night, a step darker under the pointer and
+    two when pressed, faded when off: it took the accent, which by day is
+    the title bar's own sea.
   * The close button of the active window is a light coral with a dark
     cross, the hibiscus with a warm white cross under the pointer; an
     inactive window keeps a quiet circle with a quiet cross.
