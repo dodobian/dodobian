@@ -20,8 +20,11 @@
 #     No window is active under headless labwc (no input device gives focus), so every row is
 #     measured as in an unfocused window; there the :backdrop rule holds the colour, and a selected
 #     row under the pointer in a focused GTK 3 window is not seen (its rule is read, not measured);
+#   - the default button of a title bar (the file chooser's Open) is drawn in the theme's title-btn,
+#     not in the accent, which is the bar's own colour by day (GTK 3);
 #   - GTK 4 draws a suggested button in the theme's accent, not in libadwaita's blue, accent text
-#     (an .accent label) in the theme's accent, not darkened, and a selected navigation-sidebar row
+#     (an .accent label) in the theme's accent, not darkened, and in a title bar in the bar's own
+#     text colour, and a selected navigation-sidebar row
 #     in the selection colour under the pointer and while pressed.
 apt-get install -y -qq --no-install-recommends python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-gtk-4.0 libxml2-utils \
 	labwc fonts-noto-core >/dev/null
@@ -105,7 +108,9 @@ for subtitle in (None, "~/Documents"):
     bars.append(bar)
 chooser = Gtk.FileChooserDialog(title="Open", action=Gtk.FileChooserAction.OPEN, use_header_bar=1)
 chooser.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Open", Gtk.ResponseType.ACCEPT)
+chooser.set_default_response(Gtk.ResponseType.ACCEPT)
 chooser.show_all()
+chooser.set_response_sensitive(Gtk.ResponseType.ACCEPT, True)
 bars.append(chooser.get_header_bar())
 # A list row with a title and a subtitle, as libhandy's action rows draw them: the squeezed
 # subtitle of header bars must not reach it
@@ -198,6 +203,26 @@ def selection_bar(selected):
     return "bar"
 
 
+def title_button(bar):
+    # "titlebtn" when the bar's default (suggested) button is drawn in the theme's title-btn: read
+    # 6 px in from its start, at half its height, away from its label
+    import cairo
+    found = [w for w in buttons(bar, []) if w.get_style_context().has_class("suggested-action")]
+    if not found:
+        return "nobutton"
+    b = found[0]
+    a = b.get_allocation()
+    surface = cairo.ImageSurface(cairo.FORMAT_RGB24, a.width, a.height)
+    b.draw(cairo.Context(surface))
+    surface.flush()
+    data, stride = surface.get_data(), surface.get_stride()
+    at = (a.height // 2) * stride + 4 * 6
+    px = tuple(data[at + i] for i in (2, 1, 0))
+    ok, c = b.get_style_context().lookup_color("chamarel_title_btn")
+    want = tuple(round(v * 255) for v in (c.red, c.green, c.blue)) if ok else None
+    return "titlebtn" if px == want else "notitlebtn(%02X%02X%02X,want:%s)" % (px + (want,))
+
+
 def labels(widget, found):
     if isinstance(widget, Gtk.Label):
         found.append(widget)
@@ -238,9 +263,14 @@ def report():
     states = [None, Gtk.StateFlags.ACTIVE]
     places_row = selected_row(places_side)
 
+    # The chooser turns Open off again until a file is chosen: on, then read a frame later.
+    chooser.set_response_sensitive(Gtk.ResponseType.ACCEPT, True)
+
     def in_state():
         done = states.pop(0)
-        if done is not None:
+        if done is None:
+            out.append(title_button(bars[2]))
+        else:
             out.append(selection_bar(places_row) if places_row is not None else "norow")
             if places_row is not None:
                 places_row.unset_state_flags(done)
@@ -258,9 +288,10 @@ GLib.timeout_add(1500, report)
 Gtk.main()
 EOF
 cat > "$run/accent4.py" <<'EOF'
-# Print four words: "accent" when GTK 4 draws a suggested button in the theme's accent colour
+# Print five words: "accent" when GTK 4 draws a suggested button in the theme's accent colour
 # (the middle of a button without a label is its background), "text" when an .accent label is in
-# the accent colour (the middle of a large "I", inside its stem), then "sel" for a selected row of a
+# the accent colour (the middle of a large "I", inside its stem), "bartext" when one in a title bar
+# is in the bar's own text colour, then "sel" for a selected row of a
 # navigation sidebar under the pointer and while pressed when it keeps the selection colour (read
 # at its end, away from the label); else what was drawn.
 import gi
@@ -286,6 +317,12 @@ big.load_from_string("label.probe { font-size: 96px; font-weight: bold; }")
 Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), big, Gtk.STYLE_PROVIDER_PRIORITY_USER)
 box.append(label)
 box.append(button)
+bar = Gtk.HeaderBar()
+bar_label = Gtk.Label(label="I")
+bar_label.add_css_class("accent")
+bar_label.add_css_class("probe")
+bar.pack_start(bar_label)
+window.set_titlebar(bar)
 box.append(side)
 window.set_child(box)
 window.present()
@@ -293,7 +330,7 @@ side.select_row(side.get_row_at_index(0))
 loop = GLib.MainLoop()
 
 
-def drawn(widget, x, name, word):
+def drawn(widget, x, name, word, want=None):
     w, h = widget.get_width(), widget.get_height()
     snapshot = Gtk.Snapshot()
     Gtk.WidgetPaintable.new(widget).snapshot(snapshot, w, h)
@@ -305,14 +342,17 @@ def drawn(widget, x, name, word):
     data = data.get_data()
     at = (h // 2) * stride + 4 * x(w)
     px = tuple(data[at:at + 3])
-    found, c = widget.get_style_context().lookup_color(name)
-    want = tuple(round(v * 255) for v in (c.red, c.green, c.blue)) if found else None
+    if want is None:
+        found, c = widget.get_style_context().lookup_color(name)
+        want = c if found else None
+    want = tuple(round(v * 255) for v in (want.red, want.green, want.blue)) if want else None
     return word if px == want else "no%s(%02X%02X%02X,want:%s)" % ((word,) + px + (want,))
 
 
 def report():
     out = [drawn(button, lambda w: w // 2, "accent_bg_color", "accent"),
-           drawn(label, lambda w: w // 2, "accent_color", "text")]
+           drawn(label, lambda w: w // 2, "accent_color", "text"),
+           drawn(bar_label, lambda w: w // 2, None, "bartext", want=bar.get_color())]
     # The row under the pointer, then pressed: each state is set, then drawn on a later frame,
     # when GTK has restyled the row.
     row, states = side.get_row_at_index(0), [Gtk.StateFlags.PRELIGHT, Gtk.StateFlags.ACTIVE]
@@ -343,10 +383,10 @@ measure() { # THEME: the measures, in $run/THEME
 }
 # The list row under adw-gtk3 alone, which Chamarel should not change
 measure adw-gtk3
-read -r _ _ _ _ _ adw_row _ _ _ _ < "$run/adw-gtk3" || { echo "no measure under adw-gtk3 (labwc exit $rc)"; exit 1; }
+read -r _ _ _ _ _ adw_row _ _ _ _ _ < "$run/adw-gtk3" || { echo "no measure under adw-gtk3 (labwc exit $rc)"; exit 1; }
 for t in $themes; do
 	measure "$t"
-	read -r room shown chooser subtitle close row mark tree places press < "$run/$t" || {
+	read -r room shown chooser subtitle close row mark tree places titlebtn press < "$run/$t" || {
 		echo "$t: no measure of the header bars (labwc exit $rc)"; tail -n 5 "$run/$t.err"; exit 1; }
 	bad=
 	[ "$room" = 33 ] || bad="$bad; a header bar with room for a subtitle is $room px"
@@ -359,10 +399,12 @@ for t in $themes; do
 	[ "$mark" = bar ] || { echo "$t: a selected sidebar row has no 3 px bar of its own colour at its start: $mark"; exit 1; }
 	[ "$tree" = bar ] || { echo "$t: a selected row of a sidebar tree view has no 3 px bar at its start: $tree"; exit 1; }
 	[ "$places" = bar ] || { echo "$t: a selected row of the places sidebar has no straight 3 px bar at its start: $places"; exit 1; }
+	[ "$titlebtn" = titlebtn ] || { echo "$t: the default button of a title bar is off the theme's title-btn: $titlebtn"; exit 1; }
 	[ "$press" = bar ] || { echo "$t: a selected places row while pressed loses its bar or colour: $press"; exit 1; }
-	read -r accent text4 hover4 press4 < "$run/$t.4" || { echo "$t: no GTK 4 measure"; tail -n 5 "$run/$t.4.err"; exit 1; }
+	read -r accent text4 bartext4 hover4 press4 < "$run/$t.4" || { echo "$t: no GTK 4 measure"; tail -n 5 "$run/$t.4.err"; exit 1; }
 	[ "$accent" = accent ] || { echo "$t: GTK 4 draws a suggested button off the theme's accent: $accent"; exit 1; }
 	[ "$text4" = text ] || { echo "$t: GTK 4 draws accent text off the theme's accent: $text4"; exit 1; }
+	[ "$bartext4" = bartext ] || { echo "$t: GTK 4 draws accent text in a title bar off the bar's text colour: $bartext4"; exit 1; }
 	[ "$hover4" = sel ] || { echo "$t: GTK 4: a selected sidebar row under the pointer loses its colour: $hover4"; exit 1; }
 	[ "$press4" = sel ] || { echo "$t: GTK 4: a selected sidebar row while pressed loses its colour: $press4"; exit 1; }
 done

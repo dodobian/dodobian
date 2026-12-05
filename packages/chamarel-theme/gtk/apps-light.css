@@ -34,11 +34,28 @@
 @define-color theme_unfocused_selected_fg_color #0E2620;
 /* The bar at the start of a selected sidebar row, by name, so the package test can compare. */
 @define-color chamarel_sel_mark #256657;
+/* The default button in a title bar, by name, for the package test too. */
+@define-color chamarel_title_btn #BFE1CD;
 
 /* Title bars drawn by the applications themselves follow the labwc ones: the inactive one is
    quiet, so its text takes the quiet colour instead of the active title's. */
 headerbar:backdrop, headerbar:backdrop label, headerbar:backdrop image,
 .titlebar:backdrop, .titlebar:backdrop label, .titlebar:backdrop image { color: #40544D; }
+/* The default button of a title bar (a dialog's Open or Save) would take the accent, which is the
+   title bar's own sea by day: it takes a light sea of its own, day and night. */
+/* adw-gtk3 styles title-bar buttons with stronger selectors; :not(.flat):not(.titlebutton) is
+   stronger still, and true: a flat button and the window's own buttons are not ours to recolour. */
+headerbar button.suggested-action:not(.flat):not(.titlebutton),
+headerbar button.suggested-action:hover:not(.flat):not(.titlebutton),
+headerbar button.suggested-action:active:not(.flat):not(.titlebutton),
+headerbar button.suggested-action:backdrop:not(.flat):not(.titlebutton) {
+  background-image: none; background-color: #BFE1CD; color: #0E2620; }
+headerbar button.suggested-action:not(.flat):not(.titlebutton) label { color: #0E2620; }
+/* Off (Open before a file is chosen): the same button, faded; WCAG asks no contrast of a control
+   that is off, and adw-gtk3's translucent accent would be sea on the sea bar. */
+headerbar button.suggested-action:disabled:not(.flat):not(.titlebutton),
+headerbar button.suggested-action:disabled:backdrop:not(.flat):not(.titlebutton) {
+  background-image: none; background-color: #BFE1CD; color: #0E2620; opacity: 0.55; }
 
 /* Inside a window the parts read apart, as in the references: the sidebar in its own tone,
    the menu and tool bars in the window's, the content lightest, the location bar a pill.

@@ -45,6 +45,8 @@
       "close-fg":     { "color": "jungle",       "use": "the cross on close" },
       "close-hover":  { "color": "flamboyant",   "use": "the close button under the pointer" },
       "close-hover-fg": { "color": "#F5EFE3",    "use": "the cross on close-hover: a warm white, a little quieter than pure white" },
+      "title-btn":    { "color": "#BFE1CD",      "use": "the default button in a title bar (Open, Save): a light sea, the same day and night" },
+      "title-btn-fg": { "color": "jungle",       "use": "text on title-btn" },
       "border-on":    { "color": "sea",          "use": "border of the active window" },
       "folder":       { "color": "#7BA47E",      "use": "icon theme: the folders (Tela recoloured), our home and desktop folders" },
       "folder-deep":  { "color": "#5C8A60",      "use": "icon theme: the back and dark end of the sage file manager" },
@@ -110,6 +112,8 @@
       "close-fg":            { "color": "jungle",       "use": "the cross on close" },
       "close-hover":         { "color": "flamboyant",   "use": "the close button under the pointer" },
       "close-hover-fg":      { "color": "#F5EFE3",      "use": "the cross on close-hover: a warm white, a little quieter than pure white" },
+      "title-btn":           { "color": "#BFE1CD",      "use": "the default button in a title bar (Open, Save): a light sea, the same day and night" },
+      "title-btn-fg":        { "color": "jungle",       "use": "text on title-btn" },
       "border-on":           { "color": "#7B705E",      "use": "border of the active window: a dark warm sand, quieter than the focus colour" }
     }
   },
@@ -132,7 +136,7 @@
       ["on-attention", "attention", "text"], ["attention", "title-on", "graphic"],
       ["destructive", "view", "text"],
       ["close-fg", "close", "graphic"], ["close", "title-on", "graphic"],
-      ["close-hover-fg", "close-hover", "graphic"], ["border-on", "view", "graphic"]
+      ["close-hover-fg", "close-hover", "graphic"], ["border-on", "view", "graphic"], ["title-btn-fg", "title-btn", "text"], ["title-btn", "title-on", "graphic"]
     ],
     "night": [
       ["text", "view", "text"], ["text", "win", "text"], ["text", "panel", "text"], ["text", "side", "text"],
@@ -144,7 +148,7 @@
       ["on-attention", "attention", "text"], ["attention", "panel", "graphic"],
       ["destructive", "view", "text"],
       ["close-fg", "close", "graphic"], ["close", "title-on", "graphic"],
-      ["close-hover-fg", "close-hover", "graphic"], ["border-on", "view", "graphic"],
+      ["close-hover-fg", "close-hover", "graphic"], ["border-on", "view", "graphic"], ["title-btn-fg", "title-btn", "text"], ["title-btn", "title-on", "graphic"],
       ["term-fg", "term-bg/E6 over #FFFFFF", "text"], ["term-fg", "term-sel", "text"], ["term-cursor", "term-bg/E6 over #FFFFFF", "graphic"],
       ["ansi-red", "term-bg/E6 over #FFFFFF", "text"], ["ansi-green", "term-bg/E6 over #FFFFFF", "text"], ["ansi-yellow", "term-bg/E6 over #FFFFFF", "text"],
       ["ansi-blue", "term-bg/E6 over #FFFFFF", "text"], ["ansi-magenta", "term-bg/E6 over #FFFFFF", "text"], ["ansi-cyan", "term-bg/E6 over #FFFFFF", "text"],

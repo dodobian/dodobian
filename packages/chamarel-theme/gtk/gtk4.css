@@ -16,3 +16,6 @@
 .navigation-sidebar > row.activatable:selected:hover, .navigation-sidebar > row.activatable:selected:active,
 .navigation-sidebar > row.activatable:selected:backdrop {
   background-color: @theme_selected_bg_color; color: @theme_selected_fg_color; }
+/* Accent text in a title bar takes the bar's own text colour: the accent is the bar's sea by day,
+   and sand at night does not read on it. */
+headerbar { --accent-color: currentColor; }
