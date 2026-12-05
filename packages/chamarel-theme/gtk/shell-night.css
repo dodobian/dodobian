@@ -4,13 +4,13 @@
    with roles, which lets a dark shell sit over light applications. */
 
 /* Panels */
-.xfce4-panel.background { background-color: #0E2620; color: #F3E7C9; border: none; }
+.xfce4-panel.background { background-color: #192D28; color: #F5EFE3; border: none; }
 .xfce4-panel.background label,
-.xfce4-panel.background image { color: #F3E7C9; }
-.xfce4-panel.background button { margin: 3px 1px; padding: 0 8px; border: none; border-radius: 6px; box-shadow: none; color: #F3E7C9; }
-.xfce4-panel.background button:hover { background-color: #1F4A40; }
-.xfce4-panel.background button:checked { background-color: #1F6B45; }
-.xfce4-panel.background button:checked label { color: #F3E7C9; font-weight: bold; }
+.xfce4-panel.background image { color: #F5EFE3; }
+.xfce4-panel.background button { margin: 3px 1px; padding: 0 8px; border: none; border-radius: 6px; box-shadow: none; color: #F5EFE3; }
+.xfce4-panel.background button:hover { background-color: #30453F; }
+.xfce4-panel.background button:checked { background-color: #256657; }
+.xfce4-panel.background button:checked label { color: #F5EFE3; font-weight: bold; }
 #whiskermenu-button label { font-weight: bold; }
 
 /* Menus the panel and the Applications menu open (tray icons, Places, the panel's own, a right
@@ -21,50 +21,53 @@
 .xfce4-panel.background menu,
 .xfce4-panel.background .menu,
 #whiskermenu-window menu,
-#whiskermenu-window .menu { background-color: #15352D; color: #F3E7C9; border: 1px solid #24493F; }
+#whiskermenu-window .menu { background-color: #263A34; color: #F5EFE3; border: 1px solid #495F58; }
 .xfce4-panel.background menu menuitem,
-#whiskermenu-window menu menuitem { color: #F3E7C9; }
+#whiskermenu-window menu menuitem { color: #F5EFE3; }
 .xfce4-panel.background menu menuitem:hover,
-#whiskermenu-window menu menuitem:hover { background-color: #1F4A40; }
+#whiskermenu-window menu menuitem:hover { background-color: #30453F; }
 .xfce4-panel.background menu menuitem label,
 #whiskermenu-window menu menuitem label { color: inherit; }
 .xfce4-panel.background menu menuitem:disabled,
-#whiskermenu-window menu menuitem:disabled { color: #9DB8A0; }
+#whiskermenu-window menu menuitem:disabled { color: #9FB1AB; }
 .xfce4-panel.background menu separator,
-#whiskermenu-window menu separator { background-color: #1F4238; }
+#whiskermenu-window menu separator { background-color: #334741; }
 
 /* The windows of this monitor: a raised button each, a primary bar under the active one */
-.xfce4-panel .tasklist button { margin: 3px 2px; padding: 0 9px; background-color: #143329;
-  border: 1px solid #24493F; border-bottom-width: 3px; }
-.xfce4-panel .tasklist button:hover { background-color: #1F4A40; }
-.xfce4-panel .tasklist button:checked { background-color: #1F6B45; border-color: #A6D608; border-bottom-color: #A6D608; }
+.xfce4-panel .tasklist button { margin: 3px 2px; padding: 0 9px; background-color: #21352F;
+  border: 1px solid #495F58; border-bottom-width: 3px; }
+.xfce4-panel .tasklist button:hover { background-color: #30453F; }
+.xfce4-panel .tasklist button:checked { background-color: #256657; border-color: #C3B69C; border-bottom-color: #C3B69C; }
+/* A window that wants attention: xfce4-panel blinks its button by toggling suggested-action. */
+.xfce4-panel .tasklist button.suggested-action { background-color: #FFB347; border-color: #FFB347; }
+.xfce4-panel .tasklist button.suggested-action label { color: #0E2620; }
 .xfce4-panel .tasklist button.minimized { background-color: transparent; }
-.xfce4-panel .tasklist button.minimized label { color: #9DB8A0; font-style: italic; }
+.xfce4-panel .tasklist button.minimized label { color: #9FB1AB; font-style: italic; }
 
 /* Applications menu */
-#whiskermenu-window { background-color: #15352D; color: #F3E7C9; border: 1px solid #24493F; }
-#whiskermenu-window label { color: #F3E7C9; }
+#whiskermenu-window { background-color: #263A34; color: #F5EFE3; border: 1px solid #495F58; }
+#whiskermenu-window label { color: #F5EFE3; }
 #whiskermenu-window .title-area label { font-weight: bold; }
 #whiskermenu-window .launchers,
 #whiskermenu-window treeview,
 #whiskermenu-window iconview,
 #whiskermenu-window scrolledwindow,
-#whiskermenu-window viewport { background-color: #15352D; color: #F3E7C9; }
+#whiskermenu-window viewport { background-color: #263A34; color: #F5EFE3; }
 #whiskermenu-window treeview:hover,
-#whiskermenu-window iconview:hover { background-color: #1F4A40; }
+#whiskermenu-window iconview:hover { background-color: #30453F; }
 #whiskermenu-window treeview:selected,
-#whiskermenu-window iconview:selected { background-color: #1F6B45; color: #F3E7C9; }
-#whiskermenu-window entry { background-color: #143329; color: #F3E7C9; border: 1px solid #24493F; border-radius: 6px; box-shadow: none; }
-#whiskermenu-window entry:focus { border-color: #A6D608; }
-#whiskermenu-window button { background: transparent; border: none; box-shadow: none; border-radius: 6px; color: #F3E7C9; }
-#whiskermenu-window button:hover { background-color: #1F4A40; }
-#whiskermenu-window button:checked { background-color: #1F6B45; }
-#whiskermenu-window button:checked label { color: #F3E7C9; }
-#whiskermenu-window separator { background-color: #1F4238; }
+#whiskermenu-window iconview:selected { background-color: #256657; color: #F5EFE3; }
+#whiskermenu-window entry { background-color: #21352F; color: #F5EFE3; border: 1px solid #495F58; border-radius: 6px; box-shadow: none; }
+#whiskermenu-window entry:focus { border-color: #C3B69C; }
+#whiskermenu-window button { background: transparent; border: none; box-shadow: none; border-radius: 6px; color: #F5EFE3; }
+#whiskermenu-window button:hover { background-color: #30453F; }
+#whiskermenu-window button:checked { background-color: #256657; box-shadow: inset 3px 0 0 0 #C3B69C; }
+#whiskermenu-window button:checked label { color: #F5EFE3; }
+#whiskermenu-window separator { background-color: #334741; }
 /* adw-gtk3 mixes its border colour from the text colour, which in a dark menu over light
    applications comes out almost white: the menu's frames take the shell's border, and the list
    pane none at all, so the menu reads as one surface. */
-#whiskermenu-window frame > border { border-color: #24493F; }
+#whiskermenu-window frame > border { border-color: #495F58; }
 #whiskermenu-window scrolledwindow,
 #whiskermenu-window scrolledwindow.frame,
 #whiskermenu-window .launchers-pane { border: none; box-shadow: none; }

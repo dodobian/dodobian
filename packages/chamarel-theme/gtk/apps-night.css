@@ -3,64 +3,75 @@
 /* adw-gtk3 paints with these named colours; redefining them after its import recolours GTK 3 and
    plain GTK 4 applications alike. libadwaita applications keep their own style and only follow the
    accent colour and the light or dark scheme. */
-@define-color accent_bg_color #A6D608;
-@define-color accent_fg_color #0E2620;
-@define-color accent_color #A6D608;
-@define-color destructive_bg_color #E8553A;
-@define-color destructive_color #E8553A;
-@define-color window_bg_color #15352D;
-@define-color window_fg_color #F3E7C9;
-@define-color view_bg_color #102B24;
-@define-color view_fg_color #F3E7C9;
-@define-color headerbar_bg_color #1C4339;
-@define-color headerbar_backdrop_color #173A31;
-@define-color headerbar_fg_color #F3E7C9;
-@define-color headerbar_border_color #24493F;
-@define-color sidebar_bg_color #1A3E35;
-@define-color sidebar_backdrop_color #173A31;
-@define-color sidebar_fg_color #F3E7C9;
-@define-color sidebar_border_color #24493F;
-@define-color popover_bg_color #15352D;
-@define-color popover_fg_color #F3E7C9;
-@define-color dialog_bg_color #15352D;
-@define-color dialog_fg_color #F3E7C9;
-/* Selection is the lime role everywhere, the action accent stays palm: adw-gtk3 ties the
+@define-color accent_bg_color #C3B69C;
+@define-color accent_fg_color #18201E;
+@define-color accent_color #C3B69C;
+@define-color destructive_bg_color #FF8369;
+@define-color destructive_color #FF8369;
+@define-color error_color #FF8369;
+@define-color window_bg_color #263A34;
+@define-color window_fg_color #F5EFE3;
+@define-color view_bg_color #172B26;
+@define-color view_fg_color #F5EFE3;
+@define-color headerbar_bg_color #1E594B;
+@define-color headerbar_backdrop_color #283D37;
+@define-color headerbar_fg_color #FFFFFF;
+@define-color headerbar_border_color #495F58;
+@define-color sidebar_bg_color #263A34;
+@define-color sidebar_backdrop_color #283D37;
+@define-color sidebar_fg_color #F5EFE3;
+@define-color sidebar_border_color #495F58;
+@define-color popover_bg_color #263A34;
+@define-color popover_fg_color #F5EFE3;
+@define-color dialog_bg_color #263A34;
+@define-color dialog_fg_color #F5EFE3;
+/* Selection is its own light role everywhere, the action accent stays dark: adw-gtk3 ties the
    selection colours to the accent, and widgets that read them by name (Thunar's icon view)
-   would draw selected items in dark palm. */
-@define-color theme_selected_bg_color #1F6B45;
-@define-color theme_selected_fg_color #F3E7C9;
-@define-color theme_unfocused_selected_bg_color #1F6B45;
-@define-color theme_unfocused_selected_fg_color #F3E7C9;
+   would draw selected items in the dark accent. */
+@define-color theme_selected_bg_color #256657;
+@define-color theme_selected_fg_color #F5EFE3;
+@define-color theme_unfocused_selected_bg_color #256657;
+@define-color theme_unfocused_selected_fg_color #F5EFE3;
 
 /* Title bars drawn by the applications themselves follow the labwc ones: the inactive one is
    quiet, so its text takes the quiet colour instead of the active title's. */
 headerbar:backdrop, headerbar:backdrop label, headerbar:backdrop image,
-.titlebar:backdrop, .titlebar:backdrop label, .titlebar:backdrop image { color: #9DB8A0; }
+.titlebar:backdrop, .titlebar:backdrop label, .titlebar:backdrop image { color: #9FB1AB; }
 
 /* Inside a window the parts read apart, as in the references: the sidebar in its own tone,
    the menu and tool bars in the window's, the content lightest, the location bar a pill.
    GtkPlacesSidebar draws its list in the content colour unless told otherwise. */
 placessidebar, placessidebar list, placessidebar row:not(:selected),
 .sidebar, .sidebar list, .navigation-sidebar,
-.sidebar treeview.view, .sidebar viewport { background-color: #1A3E35; }
-menubar, toolbar, .toolbar, .primary-toolbar { background-color: #15352D; }
-/* The location bar: a light pill with a thin border, and a thin lime ring when typing in it,
-   not adw-gtk3's heavy accent ring. */
+.sidebar treeview.view, .sidebar viewport { background-color: #263A34; }
+menubar, toolbar, .toolbar, .primary-toolbar { background-color: #263A34; }
+/* The location bar: a light pill with a thin border, and a thin ring when typing in it, not
+   adw-gtk3's heavy accent ring. */
 .path-bar-box entry, toolbar entry, .location-bar entry {
-  background-color: #102B24; border: 1px solid #24493F; border-radius: 8px; box-shadow: none; }
+  background-color: #172B26; border: 1px solid #495F58; border-radius: 8px; box-shadow: none; }
 .path-bar-box entry:focus, toolbar entry:focus, .location-bar entry:focus {
-  border-color: #A6D608; box-shadow: none; outline: none; }
+  border-color: #C3B69C; box-shadow: none; outline: none; }
 
 /* The accent inside windows: the selected place in a sidebar, a selected row or item and a
-   toggle that is on take the lime selection, as in the references; adw-gtk3 would
-   draw them in a faint tint of the text colour. */
+   toggle that is on take the selection; adw-gtk3 would draw them in a faint tint of the text
+   colour. The selection is light and close to the sidebar, so a selected sidebar row also gets a
+   bar at its start: where you are reads from the bar, not from a shade. */
 placessidebar row:selected, .sidebar row:selected, .navigation-sidebar row:selected,
 treeview.view:selected, iconview:selected, .view:selected, list row:selected, flowboxchild:selected,
 .view:selected:focus, iconview:selected:focus, .view text:selected, iconview text:selected,
 button.toggle:checked, .linked > button:checked, toolbar button:checked {
-  background-color: #1F6B45; color: #F3E7C9; }
+  background-color: #256657; color: #F5EFE3; }
+/* adw-gtk3 turns a selected activatable row into a faint tint of the text colour when the pointer
+   is over it, while it is pressed and while its window is inactive, with selectors stronger than
+   the ones above: the selection keeps its colour in every state. */
+row.activatable:selected:hover, row.activatable:selected:active, row.activatable:selected:backdrop,
+row.activatable:selected.has-open-popup {
+  background-color: #256657; color: #F5EFE3; }
+placessidebar row:selected, .sidebar row:selected, .navigation-sidebar row:selected,
+.sidebar treeview.view:selected {
+  box-shadow: inset 3px 0 0 0 #C3B69C; }
 placessidebar row:selected label, placessidebar row:selected image,
-.sidebar row:selected label, .sidebar row:selected image { color: #F3E7C9; }
+.sidebar row:selected label, .sidebar row:selected image { color: #F5EFE3; }
 
 /* The terminal's text keeps off the window edge. */
 vte-terminal { padding: 6px 10px; }

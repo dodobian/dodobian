@@ -11,12 +11,12 @@ window.active.title.bg.color: @@title-on@@
 window.inactive.title.bg.color: @@title@@
 window.active.label.text.color: @@title-fg@@
 window.inactive.label.text.color: @@title-fg-off@@
-window.active.border.color: @@primary@@
+window.active.border.color: @@border-on@@
 window.inactive.border.color: @@border@@
 window.active.button.unpressed.image.color: @@title-fg@@
 window.inactive.button.unpressed.image.color: @@title-fg-off@@
 window.button.hover.bg.color: @@title-fg/33@@
-window.active.indicator.toggled-keybind.color: @@danger@@
+window.active.indicator.toggled-keybind.color: @@attention@@
 window.active.shadow.size: 20
 window.inactive.shadow.size: 12
 window.active.shadow.color: @@shadow/33@@

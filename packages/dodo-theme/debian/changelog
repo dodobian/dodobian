@@ -1,3 +1,14 @@
+dodo-theme (0.6.2) unstable; urgency=medium
+
+  * xfce4-terminal takes the night of Chamarel v2: the dark, lightly
+    sea-tinted ink of the night panel as its background, sand text, a mango
+    cursor and a new ANSI set. Black, bright black, white and bright white
+    now go from dark to light, so programs that draw black on white or
+    white on black (mc, htop, status lines) keep their text; every colour
+    reads on the background and black text reads on every colour.
+
+ -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Sat, 05 Dec 2026 11:08:31 +0400
+
 dodo-theme (0.6.1) unstable; urgency=medium
 
   * The blurred lagoon of the lock screen moves to /usr/share/dodo/lock:

@@ -12,8 +12,11 @@
 #   - GTK 3 header bars are 32 px (33 with the bottom border): measured in real windows under
 #     Labwc (Debian's, headless): one with a button, a search entry and room for a subtitle, one
 #     with a subtitle shown, and the file chooser's; the subtitle shown lies whole inside its bar,
-#     and the close button is 20 px; a list row with a subtitle is as tall as under adw-gtk3.
-apt-get install -y -qq --no-install-recommends python3-gi gir1.2-gtk-3.0 gir1.2-gtk-4.0 libxml2-utils \
+#     and the close button is 20 px; a list row with a subtitle is as tall as under adw-gtk3;
+#   - a selected row of a navigation sidebar, and of a tree view in a sidebar (Thunar's side
+#     pane), starts with a 3 px bar of one colour, then the selection colour (drawn on its own
+#     with cairo; GTK 3 only; their contrast is theme.py's).
+apt-get install -y -qq --no-install-recommends python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-gtk-4.0 libxml2-utils \
 	labwc fonts-noto-core >/dev/null
 
 themes=$(grep -v -e '^#' -e '^$' /pkg/themes.list | while read -r t _; do echo "$t"; done)
@@ -111,6 +114,53 @@ row.add(box)
 listbox.add(row)
 row_window.add(listbox)
 row_window.show_all()
+# A navigation sidebar with its first row selected: the row should start with a bar
+side_window = Gtk.Window()
+side = Gtk.ListBox()
+side.get_style_context().add_class("navigation-sidebar")
+for name in ("Home", "Desktop"):
+    side_row = Gtk.ListBoxRow()
+    side_row.add(Gtk.Label(label=name, xalign=0))
+    side.add(side_row)
+side_window.add(side)
+side_window.show_all()
+side.select_row(side.get_row_at_index(0))
+# The same in a tree view, as file managers draw their side pane (Thunar): a selected row of it
+# should start with the bar too. Shown last, this window takes the focus, so the list above is
+# measured in an inactive window and the tree in an active one.
+tree_window = Gtk.Window()
+pane = Gtk.ScrolledWindow()
+pane.get_style_context().add_class("sidebar")
+places = Gtk.ListStore(str)
+for name in ("Home", "Desktop"):
+    places.append([name])
+tree = Gtk.TreeView(model=places, headers_visible=False)
+tree.append_column(Gtk.TreeViewColumn("Place", Gtk.CellRendererText(), text=0))
+pane.add(tree)
+tree_window.add(pane)
+tree_window.set_default_size(200, 80)
+tree_window.show_all()
+tree.get_selection().select_path(Gtk.TreePath(0))
+
+
+def selection_bar(selected):
+    # "bar" when the widget, drawn on its own with its selected row on top, has 3 px of one colour
+    # at the row's start, then the selection colour GTK resolves
+    import cairo
+    a = selected.get_allocation()
+    surface = cairo.ImageSurface(cairo.FORMAT_RGB24, a.width, a.height)
+    selected.draw(cairo.Context(surface))
+    surface.flush()
+    # Read 2 px below the row's top: above the glyphs of its label, which start at the bar's edge
+    data, stride, y = surface.get_data(), surface.get_stride(), 2
+    px = [tuple(data[y * stride + 4 * x + i] for i in (2, 1, 0)) for x in range(6)]
+    found, sel = selected.get_style_context().lookup_color("theme_selected_bg_color")
+    sel = tuple(round(c * 255) for c in (sel.red, sel.green, sel.blue)) if found else None
+    hexes = "".join("%02X%02X%02X," % p for p in px)
+    # How far the bar stands from the selection is theme.py's to check (pairs in brand/palette.json)
+    if len(set(px[:3])) != 1 or px[3] != sel or px[3] == px[0]:
+        return f"nobar({hexes}sel:{sel})"
+    return "bar"
 
 
 def labels(widget, found):
@@ -146,7 +196,7 @@ def report():
     close = [w for w in buttons(bars[0], []) if w.get_style_context().has_class("close")]
     close = close[0].get_allocated_height() if close else "missing"
     print(" ".join(str(b.get_allocated_height()) for b in bars), where, close,
-          row.get_allocated_height(), flush=True)
+          row.get_allocated_height(), selection_bar(side.get_row_at_index(0)), selection_bar(tree), flush=True)
     Gtk.main_quit()
 
 
@@ -161,10 +211,10 @@ measure() { # THEME: the measures, in $run/THEME
 }
 # The list row under adw-gtk3 alone, which Chamarel should not change
 measure adw-gtk3
-read -r _ _ _ _ _ adw_row < "$run/adw-gtk3" || { echo "no measure under adw-gtk3 (labwc exit $rc)"; exit 1; }
+read -r _ _ _ _ _ adw_row _ _ < "$run/adw-gtk3" || { echo "no measure under adw-gtk3 (labwc exit $rc)"; exit 1; }
 for t in $themes; do
 	measure "$t"
-	read -r room shown chooser subtitle close row < "$run/$t" || {
+	read -r room shown chooser subtitle close row mark tree < "$run/$t" || {
 		echo "$t: no measure of the header bars (labwc exit $rc)"; tail -n 5 "$run/$t.err"; exit 1; }
 	bad=
 	[ "$room" = 33 ] || bad="$bad; a header bar with room for a subtitle is $room px"
@@ -174,5 +224,7 @@ for t in $themes; do
 	[ "$close" = 20 ] || bad="$bad; the close button is $close px, not 20"
 	[ "$row" = "$adw_row" ] || bad="$bad; a list row with a subtitle is $row px, $adw_row under adw-gtk3"
 	[ -z "$bad" ] || { echo "$t: GTK 3 title bars, 33 px expected (32 and the bottom border)$bad"; exit 1; }
+	[ "$mark" = bar ] || { echo "$t: a selected sidebar row has no 3 px bar of its own colour at its start: $mark"; exit 1; }
+	[ "$tree" = bar ] || { echo "$t: a selected row of a sidebar tree view has no 3 px bar at its start: $tree"; exit 1; }
 done
 echo "theme test: ok"

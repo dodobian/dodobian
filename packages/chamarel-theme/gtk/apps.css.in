@@ -5,8 +5,9 @@
 @define-color accent_bg_color @@primary@@;
 @define-color accent_fg_color @@on-primary@@;
 @define-color accent_color @@primary@@;
-@define-color destructive_bg_color @@danger@@;
-@define-color destructive_color @@danger@@;
+@define-color destructive_bg_color @@destructive@@;
+@define-color destructive_color @@destructive@@;
+@define-color error_color @@destructive@@;
 @define-color window_bg_color @@win@@;
 @define-color window_fg_color @@text@@;
 @define-color view_bg_color @@view@@;
@@ -23,9 +24,9 @@
 @define-color popover_fg_color @@text@@;
 @define-color dialog_bg_color @@win@@;
 @define-color dialog_fg_color @@text@@;
-/* Selection is the lime role everywhere, the action accent stays palm: adw-gtk3 ties the
+/* Selection is its own light role everywhere, the action accent stays dark: adw-gtk3 ties the
    selection colours to the accent, and widgets that read them by name (Thunar's icon view)
-   would draw selected items in dark palm. */
+   would draw selected items in the dark accent. */
 @define-color theme_selected_bg_color @@sel@@;
 @define-color theme_selected_fg_color @@sel-fg@@;
 @define-color theme_unfocused_selected_bg_color @@sel@@;
@@ -43,21 +44,31 @@ placessidebar, placessidebar list, placessidebar row:not(:selected),
 .sidebar, .sidebar list, .navigation-sidebar,
 .sidebar treeview.view, .sidebar viewport { background-color: @@side@@; }
 menubar, toolbar, .toolbar, .primary-toolbar { background-color: @@win@@; }
-/* The location bar: a light pill with a thin border, and a thin lime ring when typing in it,
-   not adw-gtk3's heavy accent ring. */
+/* The location bar: a light pill with a thin border, and a thin ring when typing in it, not
+   adw-gtk3's heavy accent ring. */
 .path-bar-box entry, toolbar entry, .location-bar entry {
   background-color: @@view@@; border: 1px solid @@border@@; border-radius: 8px; box-shadow: none; }
 .path-bar-box entry:focus, toolbar entry:focus, .location-bar entry:focus {
   border-color: @@sel-border@@; box-shadow: none; outline: none; }
 
 /* The accent inside windows: the selected place in a sidebar, a selected row or item and a
-   toggle that is on take the lime selection, as in the references; adw-gtk3 would
-   draw them in a faint tint of the text colour. */
+   toggle that is on take the selection; adw-gtk3 would draw them in a faint tint of the text
+   colour. The selection is light and close to the sidebar, so a selected sidebar row also gets a
+   bar at its start: where you are reads from the bar, not from a shade. */
 placessidebar row:selected, .sidebar row:selected, .navigation-sidebar row:selected,
 treeview.view:selected, iconview:selected, .view:selected, list row:selected, flowboxchild:selected,
 .view:selected:focus, iconview:selected:focus, .view text:selected, iconview text:selected,
 button.toggle:checked, .linked > button:checked, toolbar button:checked {
   background-color: @@sel@@; color: @@sel-fg@@; }
+/* adw-gtk3 turns a selected activatable row into a faint tint of the text colour when the pointer
+   is over it, while it is pressed and while its window is inactive, with selectors stronger than
+   the ones above: the selection keeps its colour in every state. */
+row.activatable:selected:hover, row.activatable:selected:active, row.activatable:selected:backdrop,
+row.activatable:selected.has-open-popup {
+  background-color: @@sel@@; color: @@sel-fg@@; }
+placessidebar row:selected, .sidebar row:selected, .navigation-sidebar row:selected,
+.sidebar treeview.view:selected {
+  box-shadow: inset 3px 0 0 0 @@sel-mark@@; }
 placessidebar row:selected label, placessidebar row:selected image,
 .sidebar row:selected label, .sidebar row:selected image { color: @@sel-fg@@; }
 

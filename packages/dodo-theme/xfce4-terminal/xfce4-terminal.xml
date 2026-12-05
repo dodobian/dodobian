@@ -13,15 +13,15 @@
   <property name="scrolling-unlimited" type="bool" value="true"/>
   <property name="shortcuts-no-menukey" type="bool" value="true"/>
   <property name="color-use-theme" type="bool" value="false"/>
-  <property name="color-background" type="string" value="#0E2620"/>
+  <property name="color-background" type="string" value="#192D28"/>
   <property name="color-foreground" type="string" value="#F3E7C9"/>
   <property name="color-cursor-use-default" type="bool" value="false"/>
   <property name="color-cursor" type="string" value="#FFB347"/>
-  <property name="color-cursor-foreground" type="string" value="#0E2620"/>
+  <property name="color-cursor-foreground" type="string" value="#192D28"/>
   <property name="color-selection-use-default" type="bool" value="false"/>
-  <property name="color-selection" type="string" value="#0E6E73"/>
+  <property name="color-selection" type="string" value="#256657"/>
   <property name="color-bold-is-bright" type="bool" value="false"/>
   <property name="background-mode" type="string" value="TERMINAL_BACKGROUND_TRANSPARENT"/>
   <property name="background-darkness" type="double" value="0.88"/>
-  <property name="color-palette" type="string" value="#0E2620;#E8553A;#4CA874;#FFB347;#4A9FD8;#D0729F;#1FB5A8;#D9D2BE;#3E5A4F;#FF7A5C;#A6D608;#FFD08A;#7CC0EE;#E9A0C6;#62DDD1;#F3E7C9"/>
+  <property name="color-palette" type="string" value="#0D1311;#FF8369;#80BD95;#DE9E47;#5C96C1;#D888B4;#58C0B8;#BCCDC8;#6E827C;#FFB2A0;#A8D6B7;#F1BF80;#9CCBF0;#EDB0D2;#8ED9D2;#F5EFE3"/>
 </channel>

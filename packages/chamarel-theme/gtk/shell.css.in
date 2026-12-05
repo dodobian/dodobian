@@ -37,6 +37,9 @@
   border: 1px solid @@border@@; border-bottom-width: 3px; }
 .xfce4-panel .tasklist button:hover { background-color: @@hover@@; }
 .xfce4-panel .tasklist button:checked { background-color: @@sel@@; border-color: @@sel-border@@; border-bottom-color: @@primary@@; }
+/* A window that wants attention: xfce4-panel blinks its button by toggling suggested-action. */
+.xfce4-panel .tasklist button.suggested-action { background-color: @@attention@@; border-color: @@attention@@; }
+.xfce4-panel .tasklist button.suggested-action label { color: @@on-attention@@; }
 .xfce4-panel .tasklist button.minimized { background-color: transparent; }
 .xfce4-panel .tasklist button.minimized label { color: @@muted@@; font-style: italic; }
 
@@ -57,7 +60,7 @@
 #whiskermenu-window entry:focus { border-color: @@primary@@; }
 #whiskermenu-window button { background: transparent; border: none; box-shadow: none; border-radius: 6px; color: @@text@@; }
 #whiskermenu-window button:hover { background-color: @@hover@@; }
-#whiskermenu-window button:checked { background-color: @@sel@@; }
+#whiskermenu-window button:checked { background-color: @@sel@@; box-shadow: inset 3px 0 0 0 @@sel-mark@@; }
 #whiskermenu-window button:checked label { color: @@sel-fg@@; }
 #whiskermenu-window separator { background-color: @@line@@; }
 /* adw-gtk3 mixes its border colour from the text colour, which in a dark menu over light

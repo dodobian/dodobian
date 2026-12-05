@@ -1,3 +1,27 @@
+chamarel-theme (0.2.0) unstable; urgency=medium
+
+  * Palette v2. The active title bar is a warm sea (#256657) by day and a
+    darker one (#1E594B) by night; the inactive one a pale sea by day. The
+    selection is a light, warm sea, and a selected sidebar row (a list or a
+    tree, as in Thunar) or Applications menu category starts with a 3 px
+    bar, so where you are reads from the bar. A selected row keeps its
+    colour under the pointer, when pressed and in an unfocused window.
+  * The close button of the active window is a light coral with a dark
+    cross, the hibiscus with a warm white cross under the pointer; an
+    inactive window keeps a quiet circle with a quiet cross.
+  * The night is a dark, lightly sea-tinted ink instead of saturated green:
+    panels, menus and windows of Chamarel-Night and the shell of Chamarel.
+    Focus rings, the selection bar, OSDs and snapping outlines are a quiet
+    sand (#C3B69C) instead of mint, and the border of the active window at
+    night is a darker sand.
+  * Something that asks for the user (a window wanting attention in the
+    taskbar, a toggled keybind) is mango; errors and destructive buttons
+    are a deep hibiscus by day, a light one by night.
+  * Every pair of roles drawn on each other passes WCAG 2 contrast (4.5 for
+    text, 3 for symbols), checked when the theme is generated.
+
+ -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Sat, 05 Dec 2026 11:08:31 +0400
+
 chamarel-theme (0.1.4) unstable; urgency=medium
 
   * GTK 3 title bars drawn by applications (header bars: the file chooser,
