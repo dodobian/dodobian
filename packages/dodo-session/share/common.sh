@@ -40,28 +40,41 @@ runtime_dir() {
 # Midnight Commander takes dodo-theme's chamarel skin, in the terminal's own colours, once: at the
 # first Dodo login the user's mc ini gets skin=chamarel in its [Midnight-Commander] section when it
 # names no skin there or mc's own default (which mc writes itself on saving), and a marker keeps
-# the session from touching the ini again, so a skin picked in mc later stays. The ini is edited in
-# place (a link stays a link). An ini that cannot be read or written is left alone and tried again
-# at the next login; a skin set for the whole machine in mc's global files is not looked for.
+# the session from touching the ini again, so a skin picked in mc later stays. The new ini is
+# written next to the file a link points to and moved over it, so a link stays a link and a write
+# that fails (a full disk) leaves the old ini whole. An ini that cannot be read or written, a link
+# to nothing, or MC_HOME (mc then reads another ini) is left alone and tried again at the next
+# login; a skin set for the whole machine in mc's global files is not looked for.
 # Prints what it did, for the log.
 mc_skin_once() (
 	mark=${XDG_STATE_HOME:-$HOME/.local/state}/dodo/mc-skin
 	ini=${XDG_CONFIG_HOME:-$HOME/.config}/mc/ini
 	[ ! -e "$mark" ] || exit 0
+	if [ -n "${MC_HOME:-}" ]; then
+		echo "mc skin: MC_HOME is set, mc reads its ini there: left alone"; exit 0
+	fi
 	if [ -L "$ini" ] && [ ! -e "$ini" ]; then
 		echo "mc skin: $ini links to nothing: left alone"; exit 0
 	fi
+	# The [Midnight-Commander] skin of an ini, the header read without trailing spaces or CR.
+	# shellcheck disable=SC2016 # awk code: its $0 is awk's
+	section='/^\[/ { h = $0; sub(/[[:space:]]+$/, "", h); in_mc = (h == "[Midnight-Commander]"); if (in_mc) seen = 1 }'
 	if [ -e "$ini" ]; then
-		new=$(awk '
-			/^\[/ { if (in_mc && !done) { print "skin=chamarel"; done = 1 } in_mc = ($0 == "[Midnight-Commander]"); if (in_mc) seen = 1 }
+		target=$(readlink -f -- "$ini") || { echo "mc skin: cannot follow $ini: left alone"; exit 0; }
+		[ -w "$target" ] || { echo "mc skin: cannot write $ini: left alone"; exit 0; }
+		new=$(awk "$section"'
 			in_mc && !done && /^[[:space:]]*skin[[:space:]]*=/ {
 				v = $0; sub(/^[^=]*=[[:space:]]*/, "", v); sub(/[[:space:]]+$/, "", v); done = 1
 				if (v == "" || v == "default") { print "skin=chamarel"; next }
 			}
-			{ print }
+			/^\[/ && !in_mc && was_mc && !done { print "skin=chamarel"; done = 1 }
+			{ was_mc = in_mc; print }
 			END { if (!done) { if (!seen) print "[Midnight-Commander]"; print "skin=chamarel" } }
 		' "$ini") || { echo "mc skin: cannot read $ini: left alone"; exit 0; }
-		printf '%s\n' "$new" > "$ini" || { echo "mc skin: cannot write $ini: left alone"; exit 0; }
+		tmp=$(mktemp "${target%/*}/.ini.dodo.XXXXXX") || { echo "mc skin: cannot write next to $target: left alone"; exit 0; }
+		if ! { printf '%s\n' "$new" > "$tmp" && chmod --reference="$target" "$tmp" && mv -f -- "$tmp" "$target"; }; then
+			rm -f -- "$tmp"; echo "mc skin: cannot write $ini: left alone"; exit 0
+		fi
 	else
 		if ! { mkdir -p "${ini%/*}" && printf '[Midnight-Commander]\nskin=chamarel\n' > "$ini"; }; then
 			echo "mc skin: cannot write $ini: left alone"; exit 0
@@ -70,5 +83,5 @@ mc_skin_once() (
 	if ! { mkdir -p "${mark%/*}" && : > "$mark"; }; then
 		echo "mc skin: cannot write $mark"; exit 0
 	fi
-	echo "mc skin: $(awk '/^\[/ { in_mc = ($0 == "[Midnight-Commander]") } in_mc && /^[[:space:]]*skin[[:space:]]*=/ { sub(/^[^=]*=[[:space:]]*/, ""); print; exit }' "$ini") in $ini"
+	echo "mc skin: $(awk "$section"' in_mc && /^[[:space:]]*skin[[:space:]]*=/ { sub(/^[^=]*=[[:space:]]*/, ""); print; exit }' "$ini") in $ini"
 )

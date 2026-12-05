@@ -76,11 +76,13 @@ mc_case() {
 		ini=${XDG_CONFIG_HOME:-$HOME/.config}/mc/ini
 		if [ ! -e "$ini" ]; then skin=none
 		elif [ ! -f "$ini" ]; then skin=unread
-		else skin=$(awk '/^\[/ { in_mc = ($0 == "[Midnight-Commander]") } in_mc && /^skin=/ { sub(/^skin=/, ""); print; exit }' "$ini")
+		else skin=$(tr -d '\r' < "$ini" | awk '/^\[/ { h = $0; sub(/ +$/, "", h); in_mc = (h == "[Midnight-Commander]") } in_mc && /^skin=/ { sub(/^skin=/, ""); print; exit }')
 		fi
 		state="skin=${skin:-none} mark=$([ -e "$HOME/.local/state/dodo/mc-skin" ] && echo yes || echo no)"
 		[ ! -e "$HOME/keep" ] || state="$state keep=$(grep -qx 'auto_save_setup=true' "$ini" && echo yes || echo no)"
 		[ ! -e "$HOME/link" ] || state="$state link=$([ -L "$ini" ] && echo yes || echo no)"
+		[ ! -e "$HOME/mode" ] || state="$state mode=$(stat -L -c %a "$ini")"
+		[ ! -e "$HOME/count" ] || state="$state sections=$(tr -d '\r' < "$ini" | grep -c '^\[Midnight-Commander\] *$')"
 		echo "$state"
 	)
 	[ "$got" = "$2" ] || { echo "mc skin: $1: got '$got', wanted '$2'"; exit 1; }
@@ -91,15 +93,18 @@ mc_case "no mc config" 'skin=chamarel mark=yes' ':'
 mc_case "mc config without a skin" 'skin=chamarel mark=yes keep=yes' 'touch "$HOME/keep"; mkdir -p "$HOME/.config/mc"; printf "[Midnight-Commander]\nauto_save_setup=true\n[Layout]\nmessage_visible=true\n" > "$HOME/.config/mc/ini"'
 mc_case "skin=default, which mc writes itself" 'skin=chamarel mark=yes keep=yes' 'touch "$HOME/keep"; mkdir -p "$HOME/.config/mc"; printf "[Midnight-Commander]\nauto_save_setup=true\nskin=default \n" > "$HOME/.config/mc/ini"'
 mc_case "a skin chosen in mc" 'skin=dark mark=yes' 'mkdir -p "$HOME/.config/mc"; printf "[Midnight-Commander]\nskin=dark\n" > "$HOME/.config/mc/ini"'
+mc_case "a section header with a space and CR line ends" 'skin=chamarel mark=yes sections=1' 'touch "$HOME/count"; mkdir -p "$HOME/.config/mc"; printf "[Midnight-Commander] \r\nskin=default\r\n[Layout]\r\n" > "$HOME/.config/mc/ini"'
+mc_case "MC_HOME: mc reads another ini" 'skin=none mark=no' 'export MC_HOME="$HOME/m"'
 mc_case "a skin in another section only" 'skin=chamarel mark=yes' 'mkdir -p "$HOME/.config/mc"; printf "[Other]\nskin=dark\n" > "$HOME/.config/mc/ini"'
 mc_case "XDG_CONFIG_HOME elsewhere" 'skin=dark mark=yes' 'export XDG_CONFIG_HOME="$HOME/cfg"; mkdir -p "$HOME/cfg/mc"; printf "[Midnight-Commander]\nskin=dark\n" > "$HOME/cfg/mc/ini"'
 mc_case "the marker is there: never again" 'skin=none mark=yes' 'mkdir -p "$HOME/.local/state/dodo"; touch "$HOME/.local/state/dodo/mc-skin"'
 mc_case "an ini that cannot be read" 'skin=unread mark=no' 'mkdir -p "$HOME/.config/mc/ini"'
 mc_case "run as another user, as the next two" 'skin=chamarel mark=yes' 'as_nobody=1; mkdir -p "$HOME/.config/mc"; printf "[Midnight-Commander]\n" > "$HOME/.config/mc/ini"'
 mc_case "an ini the user cannot read: kept whole" 'skin=none mark=no keep=yes' 'as_nobody=1; touch "$HOME/keep"; mkdir -p "$HOME/.config/mc"; printf "[Midnight-Commander]\nauto_save_setup=true\n" > "$HOME/.config/mc/ini"; chmod 200 "$HOME/.config/mc/ini"'
+mc_case "an ini in a folder the user cannot write: kept whole" 'skin=none mark=no keep=yes' 'as_nobody=1; touch "$HOME/keep"; mkdir -p "$HOME/.config/mc"; printf "[Midnight-Commander]\nauto_save_setup=true\n" > "$HOME/.config/mc/ini"; chmod 666 "$HOME/.config/mc/ini"; chmod 555 "$HOME/.config/mc"'
 mc_case "an ini the user cannot write" 'skin=none mark=no' 'as_nobody=1; mkdir -p "$HOME/.config/mc"; printf "[Midnight-Commander]\n" > "$HOME/.config/mc/ini"; chmod 400 "$HOME/.config/mc/ini"'
 mc_case "an ini that links to nothing" 'skin=none mark=no link=yes' 'touch "$HOME/link"; mkdir -p "$HOME/.config/mc"; ln -s "$HOME/gone" "$HOME/.config/mc/ini"'
-mc_case "an ini that is a link" 'skin=chamarel mark=yes link=yes' 'touch "$HOME/link"; mkdir -p "$HOME/.config/mc" "$HOME/dots"; printf "[Midnight-Commander]\n" > "$HOME/dots/ini"; ln -s "$HOME/dots/ini" "$HOME/.config/mc/ini"'
+mc_case "an ini that is a link, its mode kept" 'skin=chamarel mark=yes link=yes mode=644' 'touch "$HOME/link" "$HOME/mode"; mkdir -p "$HOME/.config/mc" "$HOME/dots"; printf "[Midnight-Commander]\n" > "$HOME/dots/ini"; chmod 644 "$HOME/dots/ini"; ln -s "$HOME/dots/ini" "$HOME/.config/mc/ini"'
 }
 names=$(dpkg -L dodo-session | while read -r f; do [ -f "$f" ] && grep -lE "Virtual-[0-9]|DP-[0-9]|HDMI-[A-Z]-[0-9]" "$f"; done || true)
 [ -z "$names" ] || { echo "monitor names in: $names"; exit 1; }
