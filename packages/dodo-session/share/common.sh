@@ -38,10 +38,18 @@ runtime_dir() {
 }
 
 # The Midnight Commander skin the session gives (dodo-theme's chamarel, in the terminal's own
-# colours), or nothing when the user chose one: MC_SKIN already set, or skin= in mc's ini, which
-# MC_SKIN would override.
+# colours), or nothing when the user chose one: MC_SKIN already set, or a skin= in mc's ini, which
+# MC_SKIN would override. mc writes skin=default itself when it saves its setup, so default is no
+# choice (one who picked mc's default skin on purpose cannot be told apart). An ini that cannot be
+# read is no answer: the session leaves mc alone.
 mc_skin() {
 	[ -z "${MC_SKIN:-}" ] || return 0
-	! grep -qs '^[[:space:]]*skin[[:space:]]*=' "${XDG_CONFIG_HOME:-$HOME/.config}/mc/ini" || return 0
-	echo chamarel
+	ini=${XDG_CONFIG_HOME:-$HOME/.config}/mc/ini
+	chosen=
+	if [ -e "$ini" ]; then
+		chosen=$(sed -n 's/^[[:space:]]*skin[[:space:]]*=[[:space:]]*//p' "$ini") || return 0
+	fi
+	case $(printf '%s' "$chosen" | tr -d '[:space:]') in
+	'' | default) echo chamarel ;;
+	esac
 }

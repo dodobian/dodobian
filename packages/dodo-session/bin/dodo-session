@@ -89,7 +89,7 @@ clean() {
 	systemctl --user stop xdg-desktop-portal.service xdg-desktop-portal-gtk.service \
 		xdg-desktop-portal-wlr.service 2>/dev/null
 	systemctl --user unset-environment WAYLAND_DISPLAY DODO_SESSION \
-		XFW_PRIMARY_MONITOR XFCE_SPAWN_SCOPE MC_SKIN XDG_CONFIG_DIRS 2>/dev/null
+		XFW_PRIMARY_MONITOR XFCE_SPAWN_SCOPE XDG_CONFIG_DIRS 2>/dev/null
 	systemctl --user reset-failed 2>/dev/null
 }
 clean
@@ -110,5 +110,7 @@ if [ "$rc" != 0 ] && [ $(($(date +%s) - t0)) -lt 5 ] && [ -z "${WLR_RENDERER_FOR
 fi
 say "labwc exited with $rc"
 clean
+# MC_SKIN only when the session set it: the user may keep one of their own in environment.d.
+[ -z "$skin" ] || systemctl --user unset-environment MC_SKIN 2>/dev/null
 rm -rf "$rt"
 exit "$rc"

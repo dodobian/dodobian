@@ -35,8 +35,11 @@
 #     units and takes it back at the end, and warns when Debian's libxfce4ui replaces ours (seen
 #     through stand-ins for systemctl, dbus-update-activation-environment and dpkg-query);
 #   - Midnight Commander: the session sets MC_SKIN=chamarel (dodo-theme's skin) for the programs it
-#     starts and its systemd units, and takes it back at the end; it leaves MC_SKIN alone when the
-#     user set it or chose a skin in mc's ini (where MC_SKIN would win over that choice);
+#     starts and its systemd units, and takes it back at the end, never at the start (the user may
+#     keep one in environment.d); it leaves MC_SKIN alone when the user set it, chose a skin in
+#     mc's ini (where MC_SKIN would win over that choice) or the ini cannot be read; skin=default,
+#     which mc writes itself, is no choice. That a user's MC_SKIN is not taken back at the end is
+#     read, not run (one session per test);
 #   - the lock script: it leaves an existing lock alone, locks over a stale marker, waits for a
 #     gtklock that has not locked yet,
 #     returns only once gtklock has locked, and
@@ -49,10 +52,14 @@ apt-get install -y -qq --no-install-recommends libxml2-utils libglib2.0-bin >/de
 echo "scripts"
 for f in /usr/bin/dodo-session /usr/libexec/dodo-session/* /usr/share/dodo-session/common.sh; do dash -n "$f"; done
 echo "mc skin"
-# <label> <wanted: chamarel or empty> <shell set-up>: mc_skin in a subshell of its own.
+cases=$(mktemp -d)
+trap 'rm -rf "$cases"' EXIT
+# <label> <wanted: chamarel or empty> <shell set-up>: mc_skin in a subshell of its own, without
+# set -e, as the session runs it (set -u only).
 mc_case() {
 	got=$(
-		h=$(mktemp -d); HOME=$h; unset MC_SKIN XDG_CONFIG_HOME
+		set +e
+		h=$(mktemp -d -p "$cases"); HOME=$h; unset MC_SKIN XDG_CONFIG_HOME
 		eval "$3"
 		. /usr/share/dodo-session/common.sh
 		mc_skin
@@ -67,6 +74,10 @@ mc_case "a skin chosen in mc" '' 'mkdir -p "$HOME/.config/mc"; printf "[Midnight
 # shellcheck disable=SC2016 # the set-up is evaluated in the case; $HOME must stay literal
 mc_case "a skin chosen, XDG_CONFIG_HOME elsewhere" '' 'export XDG_CONFIG_HOME="$HOME/cfg"; mkdir -p "$HOME/cfg/mc"; printf "skin = dark\n" > "$HOME/cfg/mc/ini"'
 mc_case "MC_SKIN set by the user" '' 'export MC_SKIN=dark'
+# shellcheck disable=SC2016 # the set-up is evaluated in the case; $HOME must stay literal
+mc_case "skin=default, which mc writes itself" chamarel 'mkdir -p "$HOME/.config/mc"; printf "[Midnight-Commander]\nskin=default \n" > "$HOME/.config/mc/ini"'
+# shellcheck disable=SC2016 # the set-up is evaluated in the case; $HOME must stay literal
+mc_case "an ini that cannot be read" '' 'mkdir -p "$HOME/.config/mc/ini"'
 names=$(dpkg -L dodo-session | while read -r f; do [ -f "$f" ] && grep -lE "Virtual-[0-9]|DP-[0-9]|HDMI-[A-Z]-[0-9]" "$f"; done || true)
 [ -z "$names" ] || { echo "monitor names in: $names"; exit 1; }
 
@@ -142,9 +153,9 @@ awk '/^activation --systemd .*XFCE_SPAWN_SCOPE/ { given = NR } /^systemctl .*uns
 	|| { echo "XFCE_SPAWN_SCOPE outlives the session in systemd"; exit 1; }
 # The same for MC_SKIN (no mc config in this home: the session's skin).
 [ "$(cat "$run/mc-skin")" = chamarel ] || { echo "the session does not set MC_SKIN=chamarel: $(cat "$run/mc-skin")"; exit 1; }
-awk '/^activation --systemd .*MC_SKIN/ { given = NR } /^systemctl .*unset-environment .*MC_SKIN/ { taken = NR }
-	END { exit !(given && taken > given) }' "$run/calls" \
-	|| { echo "MC_SKIN does not reach the systemd units, or outlives the session there"; exit 1; }
+awk '/^activation --systemd .*MC_SKIN/ { given = NR } /^systemctl .*unset-environment .*MC_SKIN/ { taken = NR; if (!given) early = NR }
+	END { exit !(given && taken > given && !early) }' "$run/calls" \
+	|| { echo "MC_SKIN does not reach the systemd units, outlives the session there, or the user's is taken at the start"; exit 1; }
 grep -q "warning: libxfce4ui-2-0 4.20.2-2 is not a Dodobian build" "$log" \
 	|| { echo "no warning when Debian's libxfce4ui replaces ours"; exit 1; }
 grep -q "ignoring pinned=" "$log"
