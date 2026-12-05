@@ -20,8 +20,9 @@
 #     No window is active under headless labwc (no input device gives focus), so every row is
 #     measured as in an unfocused window; there the :backdrop rule holds the colour, and a selected
 #     row under the pointer in a focused GTK 3 window is not seen (its rule is read, not measured);
-#   - GTK 4 draws a suggested button in the theme's accent, not in libadwaita's blue, and a selected
-#     navigation-sidebar row in the selection colour under the pointer and while pressed.
+#   - GTK 4 draws a suggested button in the theme's accent, not in libadwaita's blue, accent text
+#     (an .accent label) in the theme's accent, not darkened, and a selected navigation-sidebar row
+#     in the selection colour under the pointer and while pressed.
 apt-get install -y -qq --no-install-recommends python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-gtk-4.0 libxml2-utils \
 	labwc fonts-noto-core >/dev/null
 
@@ -257,8 +258,9 @@ GLib.timeout_add(1500, report)
 Gtk.main()
 EOF
 cat > "$run/accent4.py" <<'EOF'
-# Print three words: "accent" when GTK 4 draws a suggested button in the theme's accent colour
-# (the middle of a button without a label is its background), then "sel" for a selected row of a
+# Print four words: "accent" when GTK 4 draws a suggested button in the theme's accent colour
+# (the middle of a button without a label is its background), "text" when an .accent label is in
+# the accent colour (the middle of a large "I", inside its stem), then "sel" for a selected row of a
 # navigation sidebar under the pointer and while pressed when it keeps the selection colour (read
 # at its end, away from the label); else what was drawn.
 import gi
@@ -276,6 +278,13 @@ side = Gtk.ListBox()
 side.add_css_class("navigation-sidebar")
 side.append(Gtk.Label(label="Home", xalign=0))
 side.set_size_request(160, -1)
+label = Gtk.Label(label="I")
+label.add_css_class("accent")
+label.add_css_class("probe")
+big = Gtk.CssProvider()
+big.load_from_string("label.probe { font-size: 96px; font-weight: bold; }")
+Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), big, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+box.append(label)
 box.append(button)
 box.append(side)
 window.set_child(box)
@@ -302,7 +311,8 @@ def drawn(widget, x, name, word):
 
 
 def report():
-    out = [drawn(button, lambda w: w // 2, "accent_bg_color", "accent")]
+    out = [drawn(button, lambda w: w // 2, "accent_bg_color", "accent"),
+           drawn(label, lambda w: w // 2, "accent_color", "text")]
     # The row under the pointer, then pressed: each state is set, then drawn on a later frame,
     # when GTK has restyled the row.
     row, states = side.get_row_at_index(0), [Gtk.StateFlags.PRELIGHT, Gtk.StateFlags.ACTIVE]
@@ -350,8 +360,9 @@ for t in $themes; do
 	[ "$tree" = bar ] || { echo "$t: a selected row of a sidebar tree view has no 3 px bar at its start: $tree"; exit 1; }
 	[ "$places" = bar ] || { echo "$t: a selected row of the places sidebar has no straight 3 px bar at its start: $places"; exit 1; }
 	[ "$press" = bar ] || { echo "$t: a selected places row while pressed loses its bar or colour: $press"; exit 1; }
-	read -r accent hover4 press4 < "$run/$t.4" || { echo "$t: no GTK 4 measure"; tail -n 5 "$run/$t.4.err"; exit 1; }
+	read -r accent text4 hover4 press4 < "$run/$t.4" || { echo "$t: no GTK 4 measure"; tail -n 5 "$run/$t.4.err"; exit 1; }
 	[ "$accent" = accent ] || { echo "$t: GTK 4 draws a suggested button off the theme's accent: $accent"; exit 1; }
+	[ "$text4" = text ] || { echo "$t: GTK 4 draws accent text off the theme's accent: $text4"; exit 1; }
 	[ "$hover4" = sel ] || { echo "$t: GTK 4: a selected sidebar row under the pointer loses its colour: $hover4"; exit 1; }
 	[ "$press4" = sel ] || { echo "$t: GTK 4: a selected sidebar row while pressed loses its colour: $press4"; exit 1; }
 done

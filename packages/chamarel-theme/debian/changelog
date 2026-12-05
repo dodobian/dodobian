@@ -10,7 +10,11 @@ chamarel-theme (0.2.0) unstable; urgency=medium
     when pressed and in an unfocused window, in GTK 3 and GTK 4.
   * GTK 4 applications take the theme's accent: adw-gtk3's tweaks set
     libadwaita's blue after our colours were read, so suggested buttons,
-    switches and focus rings were blue in every variant.
+    switches and focus rings were blue in every variant. Accent text (links,
+    accent labels) is the accent itself: libadwaita darkened it, and at
+    night sand became a brown that did not read on the dark surfaces.
+  * The circle under the pointer on a title-bar button is fainter, so the
+    button of an inactive window still reads on it at night.
   * The close button of the active window is a light coral with a dark
     cross, the hibiscus with a warm white cross under the pointer; an
     inactive window keeps a quiet circle with a quiet cross.
