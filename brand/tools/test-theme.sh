@@ -120,6 +120,10 @@ printf '%s\n' 'x @@bg/40@@' >>"$work/t/a.in"
 palette 'P["alpha-decor"] = {"bg/40": "a shadow: nothing is drawn on it"}'
 python3 "$work/brand/tools/theme.py" >/dev/null 2>&1 || true
 check "a translucent colour listed as decor passes" pass ""
+printf '%s\n' 'x @@bg/4a@@' >>"$work/t/a.in"
+palette 'P["alpha-decor"] = {"bg/4a": "a shadow: nothing is drawn on it"}'
+python3 "$work/brand/tools/theme.py" >/dev/null 2>&1 || true
+check "a decor key in small letters is read as in capitals" pass ""
 palette 'P["alpha-decor"] = {"bg/40": "a shadow"}'
 check "a decor entry no template draws is refused" fail "alpha-decor: bg/40 is drawn by no template"
 printf '%s\n' 'x @@bg/40@@' >>"$work/t/a.in"
@@ -200,9 +204,8 @@ done
 printf '%s\n' 'x #deadline #taskbar' >>"$work/t/a.in"
 python3 "$work/brand/tools/theme.py" >/dev/null 2>&1 || true
 check "a CSS id that starts with hex letters is not a colour" pass ""
-printf '%s\n' '/* the text color (a lab or lch name in prose) */' >>"$work/t/a.in"
-python3 "$work/brand/tools/theme.py" >/dev/null 2>&1 || true
-check "a colour word before a bracket in prose is not a function" pass ""
+printf '%s\n' 'x shade (@x, 1.1)' >>"$work/t/a.in"
+check "a GTK function with a space before its bracket is refused" fail "colour literal 'shade ('"
 printf '%s\n' 'x @@Bad@@' >>"$work/t/a.in"
 check "a malformed token is refused" fail "malformed token"
 printf '%s\n' 'x @@nope@@' >>"$work/t/a.in"

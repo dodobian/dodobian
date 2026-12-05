@@ -52,11 +52,12 @@ OPACITY = re.compile(r"0|1|0?\.[0-9]+|1\.0+")
 ITEM = re.compile(r"([a-z][a-z0-9-]*)(?:/([0-9A-Fa-f]{2}) over (#[0-9A-Fa-f]{6}|[a-z][a-z0-9-]*))?")
 # Colour literals a template must not hold. "#taskbar" is a CSS id, not a colour: a hex run
 # counts only when no name character follows it. Any length: GTK and xfce also read 12 digits.
-# A function is its name and "(" with nothing between, as CSS writes it, so "a lab (in prose)" in a
-# comment is not one; GTK's own functions make a colour from a role that no pair would judge.
+# GTK's own functions make a colour from a role that no pair would judge. GTK 3 reads a function
+# with a space before "(" too, so one is refused with or without it; comments are checked as well,
+# so a colour word before a bracket in prose ("the text color (…)") is refused: write it otherwise.
 LITERAL = re.compile(r"#[0-9A-Fa-f]{3,}(?![0-9A-Za-z_-])"
                      r"|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color-mix|color"
-                     r"|alpha|shade|mix|lighter|darker)\(")
+                     r"|alpha|shade|mix|lighter|darker)\s*\(")
 # Least contrast per kind of pair (WCAG 2: 1.4.3 for text, 1.4.11 for graphics).
 KINDS = {"text": 4.5, "graphic": 3.0}
 # Dark to light, as terminal programs expect whatever the background.
@@ -189,7 +190,9 @@ def colour(item: str, r: dict) -> tuple:
 
 
 def check_pairs(palette: dict, roles: dict, drawn: dict, errors: list) -> None:
-    decor = palette.get("alpha-decor", {})
+    # Decor keys in either case, as pair items: the opacity in capitals, as templates are read.
+    decor = {re.sub(r"/([0-9a-f]{2})$", lambda m: "/" + m.group(1).upper(), k): v
+             for k, v in palette.get("alpha-decor", {}).items()}
     for variant, pairs in palette.get("pairs", {}).items():
         judged = set()
         for fg, bg, kind in pairs:
