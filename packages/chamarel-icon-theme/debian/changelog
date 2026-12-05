@@ -1,3 +1,12 @@
+chamarel-icon-theme (0.1.1-1) unstable; urgency=medium
+
+  * The sheet and the symbol of every folder are a light sand (#F5EFE3)
+    instead of white: the folders of tela 2026-07-07 and our home and
+    desktop take the one warm white of the system, the colour of text and
+    of the close cross at night. kora 2.0.6 is unchanged.
+
+ -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Sat, 05 Dec 2026 11:27:52 +0400
+
 chamarel-icon-theme (0.1.0-1) unstable; urgency=medium
 
   * The Chamarel icon theme: kora 2.0.6 whole, the folders and file types

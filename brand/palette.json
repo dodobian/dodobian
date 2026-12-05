@@ -53,6 +53,7 @@
       "folder":       { "color": "#7BA47E",      "use": "icon theme: the folders (Tela recoloured), our home and desktop folders" },
       "folder-deep":  { "color": "#5C8A60",      "use": "icon theme: the back and dark end of the sage file manager" },
       "folder-bright": { "color": "#A5CDA7",     "use": "icon theme: the light end of the sage file manager" },
+      "folder-paper": { "color": "#F5EFE3",      "use": "icon theme: the sheet and the symbol of every folder: the one warm white of the system" },
       "icon-water":   { "color": "lagoon",       "use": "icon theme: the lagoon on the home and desktop folders" },
       "icon-sun":     { "color": "mango",        "use": "icon theme: the sun on the home and desktop folders" },
       "drive":        { "color": "palm",         "use": "icon theme: devices: the small drives, the computer, the show-desktop button" },

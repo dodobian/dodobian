@@ -11,6 +11,7 @@
 #     Kora's above, our trash, our session buttons under Whisker's names; at scale 2 from the
 #     Scale=2 directories;
 #   - no Tela folder is left blue, and the folders share their colour with our home;
+#   - no folder keeps a white sheet or symbol, and Tela's sheet and symbol share the paper of our home;
 #   - our symbolic icons have no strokes (GTK fills them).
 apt-get install -y -qq --no-install-recommends python3-gi gir1.2-gtk-3.0 gtk-update-icon-cache >/dev/null
 
@@ -111,6 +112,28 @@ rc=0; blue=$(grep -l -i '#5294e2' "$p"/*.svg) || rc=$?
 c=$(grep -o 'fill="#[0-9A-Fa-f]\{6\}"' "$p/default-user-home.svg" | sed -n 1p)
 if [ -z "$c" ] || ! grep -q "$c" "$p/default-folder.svg"; then
 	echo "the folders are not in the colour of our home ($c)"; exit 1
+fi
+# The sheet and the symbol of every folder are the paper, not white: Tela's folders (the ones with
+# its highlight class) and our home and desktop.
+: > /tmp/folders
+for f in "$p"/*.svg; do
+	if [ ! -L "$f" ] && grep -q 'ColorScheme-Highlight' "$f"; then echo "$f" >> /tmp/folders; fi
+done
+echo "$p/default-user-home.svg" >> /tmp/folders
+echo "$p/default-user-desktop.svg" >> /tmp/folders
+[ "$(grep -c . /tmp/folders)" -gt 40 ] || { echo "too few folders to check: $(grep -c . /tmp/folders)"; exit 2; }
+while read -r f; do
+	if grep -q -i -E '#fff(fff)?([^0-9a-f]|$)|white' "$f"; then echo "white left in $f"; exit 1; fi
+done < /tmp/folders
+# One paper everywhere: the sheet of Tela's folder, the sheet of our home (the same path) and the
+# symbol Tela draws in currentColor on its class line.
+sheet() { grep 'd="m11.016 13.984' "$1" | grep -o 'fill="[^"]*"'; }
+tela=$(sheet "$p/default-folder.svg") || { echo "no sheet in default-folder.svg"; exit 1; }
+ours=$(sheet "$p/default-user-home.svg") || { echo "no sheet in default-user-home.svg"; exit 1; }
+symbol=$(grep 'class="ColorScheme-Background"' "$p/default-folder-documents.svg" | grep -o 'fill="[^"]*"') ||
+	{ echo "no symbol in default-folder-documents.svg"; exit 1; }
+if [ "$tela" != "$ours" ] || [ "$symbol" != "$tela" ]; then
+	echo "the paper differs: Tela sheet $tela, our sheet $ours, Tela symbol $symbol"; exit 1
 fi
 # The trash is ours, never Tela's (the owner turned Tela's down).
 ! grep -q 'ColorScheme' "$p/user-trash.svg" || { echo "the trash is Tela's"; exit 1; }

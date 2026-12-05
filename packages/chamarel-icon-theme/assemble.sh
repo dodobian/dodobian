@@ -7,7 +7,8 @@
 #   kora/   the Kora release (component tarball): the base, its "kora" variant whole;
 #   tela/   the Tela release (component tarball): only its folders and file types, recoloured;
 #   icons/  our own icons, generated from icons-src/ by brand/tools/theme.py, drawn last;
-#   colours the palette role "folder" the Tela folders are recoloured to (also generated);
+#   colours the palette roles "folder" and "folder-paper" the Tela folders are recoloured to
+#           (also generated);
 #   index.theme, links our directory list and the links our icons need.
 # Nothing is fetched here: packages/build.sh fetched and checked both releases.
 set -eu
@@ -22,12 +23,18 @@ tela=$src/tela
 [ -d "$kora/places/scalable" ] || die "no Kora release in $src/kora"
 [ -d "$tela/src/scalable/places" ] && [ -d "$tela/links/scalable/places" ] || die "no Tela release in $src/tela"
 
-# The folder colour, from brand/palette.json through theme.py: one line, folder=#RRGGBB.
-folder=$(sed -n 's/^folder=//p' "$src/colours")
-case $folder in
-'#'[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]) ;;
-*) die "colours: folder is not #RRGGBB: '$folder'" ;;
-esac
+# The folder colours, from brand/palette.json through theme.py: lines folder=#RRGGBB (the folder)
+# and paper=#RRGGBB (its sheet and symbol).
+hex() {
+	case $2 in
+	'#'[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]) ;;
+	*) die "colours: $1 is not #RRGGBB: '$2'" ;;
+	esac
+}
+folder=$(sed -n 's/^folder=//p' "$src/colours") || die "colours: cannot read $src/colours"
+paper=$(sed -n 's/^paper=//p' "$src/colours") || die "colours: cannot read $src/colours"
+hex folder "$folder"
+hex paper "$paper"
 
 [ ! -e "$out" ] || die "$out exists: assemble into a fresh directory"
 mkdir -p "$out"
@@ -79,10 +86,12 @@ for f in "$tela"/src/scalable/places/default-*.svg "$tela"/src/scalable/places/f
 	*trash* | *network* | *start-here* | *user-identity* | default-bookmark-missing.svg | default-cut.svg) continue ;;
 	esac
 	put "$f" "$places"
-	# The colour, as Tela's install.sh recolours a variant: its blue, the highlight class, white symbols.
-	sed -i -e "s/#5294e2/$folder/g" \
+	# The colours, as Tela's install.sh recolours a variant: its blue and the highlight class to the
+	# folder; its white (the sheet, and the symbol's class colour) and a symbol drawn in currentColor
+	# on the class line to the paper, the one warm white of the system.
+	sed -i -e "s/#5294e2/$folder/g" -e "s/#ffffff/$paper/gI" \
 		-e "/ColorScheme-Highlight/s/currentColor/$folder/" \
-		-e "/ColorScheme-Background/s/currentColor/#ffffff/" "$places/$n"
+		-e "/ColorScheme-Background/s/currentColor/$paper/" "$places/$n"
 	echo "$n" >> "$taken"
 done
 take_links "$tela/links/scalable/places" "$places"
