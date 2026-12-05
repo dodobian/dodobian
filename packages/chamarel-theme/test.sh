@@ -11,7 +11,8 @@
 #   - every title-bar button labwc looks for is there, active and inactive, as well-formed SVG;
 #   - GTK 3 header bars are 32 px (33 with the bottom border): measured in real windows under
 #     Labwc (Debian's, headless): one with a button, a search entry and room for a subtitle, one
-#     with a subtitle shown, and the file chooser's; the subtitle shown lies whole inside its bar,
+#     with a subtitle shown, the file chooser's and one in a stack that is its window's title bar
+#     (as wdisplays has it); the subtitle shown lies whole inside its bar,
 #     and the close button is 20 px; a list row with a subtitle is as tall as under adw-gtk3;
 #   - a selected row of a navigation sidebar, of a tree view in a sidebar (Thunar's side pane) and
 #     of the places sidebar (file dialogs) starts with a 3 px bar of the theme's sel-mark, straight
@@ -113,8 +114,9 @@ run=$(mktemp -d)
 mkdir -p "$run/xdg"
 chmod 700 "$run/xdg"
 cat > "$run/bars.py" <<'EOF'
-# Print the heights of three GTK 3 header bars: one with a button, a search entry and room for a
-# subtitle (the default), one showing a subtitle, and the file chooser's.
+# Print the heights of four GTK 3 header bars: one with a button, a search entry and room for a
+# subtitle (the default), one showing a subtitle, the file chooser's, and one in a stack that is its
+# window's title bar.
 import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gio, GLib, Gtk
@@ -137,6 +139,23 @@ chooser.set_default_response(Gtk.ResponseType.ACCEPT)
 chooser.show_all()
 chooser.set_response_sensitive(Gtk.ResponseType.ACCEPT, True)
 bars.append(chooser.get_header_bar())
+# A title bar that is a stack switching header bars, as wdisplays has it: the header bar in it is not
+# .titlebar itself (a linked button box and a menu button in it, as there; room for a subtitle kept,
+# which wdisplays turns off, so the harder case is measured)
+stacked_window = Gtk.Window()
+stacked = Gtk.HeaderBar(title="Displays", show_close_button=True)
+zoom = Gtk.ButtonBox()
+zoom.get_style_context().add_class("linked")
+for b in (Gtk.Button.new_from_icon_name("zoom-out-symbolic", Gtk.IconSize.BUTTON), Gtk.Button(label="10%"),
+          Gtk.Button.new_from_icon_name("zoom-in-symbolic", Gtk.IconSize.BUTTON)):
+    zoom.add(b)
+stacked.pack_start(zoom)
+stacked.pack_end(Gtk.MenuButton())
+switcher_stack = Gtk.Stack()
+switcher_stack.add_named(stacked, "main")
+stacked_window.set_titlebar(switcher_stack)
+stacked_window.show_all()
+bars.append(stacked)
 # A list row with a title and a subtitle, as libhandy's action rows draw them: the squeezed
 # subtitle of header bars must not reach it
 row_window = Gtk.Window()
@@ -839,7 +858,7 @@ measure() { # THEME: the measures, in $run/THEME
 }
 # The list row under adw-gtk3 alone, which Chamarel should not change
 measure adw-gtk3
-read -r _ _ _ _ _ adw_row _ < "$run/adw-gtk3" || { echo "no measure under adw-gtk3 (labwc exit $rc)"; exit 1; }
+read -r _ _ _ _ _ _ adw_row _ < "$run/adw-gtk3" || { echo "no measure under adw-gtk3 (labwc exit $rc)"; exit 1; }
 # and the heights of the controls in a menu and in the emoji chooser a GTK 4 header bar opens, the
 # last two of its measures
 adw_menu=$(awk '{ print $(NF - 1) }' "$run/adw-gtk3.4")
@@ -848,13 +867,14 @@ case ,$adw_menu,$adw_emoji, in *,,* | *,0,*) echo "no GTK 4 popup measure under 
 	tail -n 5 "$run/adw-gtk3.4.err"; exit 1 ;; esac
 for t in $themes; do
 	measure "$t"
-	read -r room shown chooser subtitle close row mark tree places gap wclose wclosed titlebtn titlehover titleactive press \
+	read -r room shown chooser stacked subtitle close row mark tree places gap wclose wclosed titlebtn titlehover titleactive press \
 		wclosehb whover < "$run/$t" || {
 		echo "$t: no measure of the header bars (labwc exit $rc)"; tail -n 5 "$run/$t.err"; exit 1; }
 	bad=
 	[ "$room" = 33 ] || bad="$bad; a header bar with room for a subtitle is $room px"
 	[ "$shown" = 33 ] || bad="$bad; a header bar showing a subtitle is $shown px"
 	[ "$chooser" = 33 ] || bad="$bad; the file chooser's header bar is $chooser px"
+	[ "$stacked" = 33 ] || bad="$bad; a header bar in a stack that is the title bar is $stacked px"
 	[ "$subtitle" = inside ] || bad="$bad; the subtitle shown is not whole inside its bar: $subtitle"
 	[ "$close" = 20 ] || bad="$bad; the close button is $close px, not 20"
 	[ "$row" = "$adw_row" ] || bad="$bad; a list row with a subtitle is $row px, $adw_row under adw-gtk3"

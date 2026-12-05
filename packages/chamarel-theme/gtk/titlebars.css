@@ -2,8 +2,10 @@
    SPDX-License-Identifier: GPL-2.0-or-later
    adw-gtk3 copies libadwaita: header bars of 46 px with buttons of about 34 px, next to labwc title
    bars of about 32 px. GTK 3 only (GTK 4 has titlebars.css of its own); no palette colours. The
-   rules name .titlebar because adw-gtk3's do, and the more specific selector wins. */
-headerbar.titlebar, .titlebar:not(headerbar) { min-height: 32px; padding: 0 4px; }
+   rules name .titlebar because adw-gtk3's do, and the more specific selector wins. A window's title
+   bar may also hold its header bars, as a stack that switches them (wdisplays): such a header bar is
+   not .titlebar itself, and is named for it inside one. */
+headerbar.titlebar, .titlebar:not(headerbar), .titlebar headerbar { min-height: 32px; padding: 0 4px; }
 /* Buttons of 22 px with type a little smaller (the owner's choice of 05.12, variant B), 4 px above and
    below (a GTK 3 button with its label is 24 px: 4 + 24 + 4 = 32): a GTK 3 header bar stretches its
    buttons to its own height otherwise. */
