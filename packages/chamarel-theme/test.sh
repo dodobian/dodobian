@@ -13,9 +13,15 @@
 #     Labwc (Debian's, headless): one with a button, a search entry and room for a subtitle, one
 #     with a subtitle shown, and the file chooser's; the subtitle shown lies whole inside its bar,
 #     and the close button is 20 px; a list row with a subtitle is as tall as under adw-gtk3;
-#   - a selected row of a navigation sidebar, and of a tree view in a sidebar (Thunar's side
-#     pane), starts with a 3 px bar of one colour, then the selection colour (drawn on its own
-#     with cairo; GTK 3 only; their contrast is theme.py's).
+#   - a selected row of a navigation sidebar, of a tree view in a sidebar (Thunar's side pane) and
+#     of the places sidebar (file dialogs) starts with a 3 px bar of the theme's sel-mark, straight
+#     from the row's top, then the selection colour (drawn on its own with cairo; GTK 3; their
+#     contrast is theme.py's); the places row keeps both while pressed (state flag set by hand).
+#     No window is active under headless labwc (no input device gives focus), so every row is
+#     measured as in an unfocused window; there the :backdrop rule holds the colour, and a selected
+#     row under the pointer in a focused GTK 3 window is not seen (its rule is read, not measured);
+#   - GTK 4 draws a suggested button in the theme's accent, not in libadwaita's blue, and a selected
+#     navigation-sidebar row in the selection colour under the pointer and while pressed.
 apt-get install -y -qq --no-install-recommends python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-gtk-4.0 libxml2-utils \
 	labwc fonts-noto-core >/dev/null
 
@@ -26,7 +32,7 @@ echo "files"
 for t in $themes; do
 	d=/usr/share/themes/$t
 	for f in index.theme gtk-3.0/gtk.css gtk-3.0/apps.css gtk-3.0/shell.css gtk-3.0/titlebars.css \
-		gtk-4.0/gtk.css gtk-4.0/apps.css labwc/themerc; do
+		gtk-4.0/gtk.css gtk-4.0/apps.css gtk-4.0/gtk4.css labwc/themerc; do
 		[ -s "$d/$f" ] || { echo "$t: missing $f"; exit 1; }
 	done
 done
@@ -84,7 +90,7 @@ cat > "$run/bars.py" <<'EOF'
 # subtitle (the default), one showing a subtitle, and the file chooser's.
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk
+from gi.repository import Gio, GLib, Gtk
 
 bars = []
 for subtitle in (None, "~/Documents"):
@@ -126,8 +132,7 @@ side_window.add(side)
 side_window.show_all()
 side.select_row(side.get_row_at_index(0))
 # The same in a tree view, as file managers draw their side pane (Thunar): a selected row of it
-# should start with the bar too. Shown last, this window takes the focus, so the list above is
-# measured in an inactive window and the tree in an active one.
+# should start with the bar too.
 tree_window = Gtk.Window()
 pane = Gtk.ScrolledWindow()
 pane.get_style_context().add_class("sidebar")
@@ -141,25 +146,54 @@ tree_window.add(pane)
 tree_window.set_default_size(200, 80)
 tree_window.show_all()
 tree.get_selection().select_path(Gtk.TreePath(0))
+# The places sidebar of GTK's file dialogs, its home selected: a rounded row in adw-gtk3
+places_window = Gtk.Window()
+places_side = Gtk.PlacesSidebar()
+places_side.set_location(Gio.File.new_for_path(GLib.get_home_dir()))
+places_window.add(places_side)
+places_window.set_default_size(220, 300)
+places_window.show_all()
+
+
+def selected_row(sidebar):
+    rows = []
+
+    def walk(w):
+        if isinstance(w, Gtk.ListBoxRow) and w.is_selected():
+            rows.append(w)
+        if isinstance(w, Gtk.Container):
+            w.forall(walk)
+    walk(sidebar)
+    return rows[0] if rows else None
 
 
 def selection_bar(selected):
-    # "bar" when the widget, drawn on its own with its selected row on top, has 3 px of one colour
-    # at the row's start, then the selection colour GTK resolves
+    # "bar" when the widget, drawn on its own with its selected row on top, has 3 px of the theme's
+    # sel-mark at the row's start, then the selection colour GTK resolves
     import cairo
+    if selected is None:
+        return "norow"
     a = selected.get_allocation()
     surface = cairo.ImageSurface(cairo.FORMAT_RGB24, a.width, a.height)
-    selected.draw(cairo.Context(surface))
+    cr = cairo.Context(surface)
+    cr.set_source_rgb(1, 0, 1)  # magenta where GTK draws nothing: the row's margin
+    cr.paint()
+    selected.draw(cr)
     surface.flush()
-    # Read 2 px below the row's top: above the glyphs of its label, which start at the bar's edge
+    # Read 2 px below the row's top, from where the row is drawn (adw-gtk3 gives sidebar rows a
+    # margin): above the glyphs of its label, which start at the bar's edge
     data, stride, y = surface.get_data(), surface.get_stride(), 2
-    px = [tuple(data[y * stride + 4 * x + i] for i in (2, 1, 0)) for x in range(6)]
-    found, sel = selected.get_style_context().lookup_color("theme_selected_bg_color")
-    sel = tuple(round(c * 255) for c in (sel.red, sel.green, sel.blue)) if found else None
+    line = [tuple(data[y * stride + 4 * x + i] for i in (2, 1, 0)) for x in range(min(a.width, 16))]
+    start = next((x for x, p in enumerate(line) if p != (255, 0, 255)), 0)
+    px = line[start:start + 4]
+    def named(name):
+        found, c = selected.get_style_context().lookup_color(name)
+        return tuple(round(v * 255) for v in (c.red, c.green, c.blue)) if found else None
+    sel, mark = named("theme_selected_bg_color"), named("chamarel_sel_mark")
     hexes = "".join("%02X%02X%02X," % p for p in px)
     # How far the bar stands from the selection is theme.py's to check (pairs in brand/palette.json)
-    if len(set(px[:3])) != 1 or px[3] != sel or px[3] == px[0]:
-        return f"nobar({hexes}sel:{sel})"
+    if len(px) < 4 or set(px[:3]) != {mark} or px[3] != sel:
+        return f"nobar({hexes}sel:{sel},mark:{mark})"
     return "bar"
 
 
@@ -195,26 +229,114 @@ def report():
     # The close button of the first bar
     close = [w for w in buttons(bars[0], []) if w.get_style_context().has_class("close")]
     close = close[0].get_allocated_height() if close else "missing"
-    print(" ".join(str(b.get_allocated_height()) for b in bars), where, close,
-          row.get_allocated_height(), selection_bar(side.get_row_at_index(0)), selection_bar(tree), flush=True)
-    Gtk.main_quit()
+    out = [" ".join(str(b.get_allocated_height()) for b in bars), where, close,
+           row.get_allocated_height(), selection_bar(side.get_row_at_index(0)), selection_bar(tree),
+           selection_bar(selected_row(places_side))]
+    # The places row pressed. GTK restyles a widget whose state changed on its next frame, so the
+    # state is set, then drawn a moment later.
+    states = [None, Gtk.StateFlags.ACTIVE]
+    places_row = selected_row(places_side)
+
+    def in_state():
+        done = states.pop(0)
+        if done is not None:
+            out.append(selection_bar(places_row) if places_row is not None else "norow")
+            if places_row is not None:
+                places_row.unset_state_flags(done)
+        if not states:
+            print(*out, flush=True)
+            Gtk.main_quit()
+            return False
+        if places_row is not None:
+            places_row.set_state_flags(states[0], False)
+        return True
+    GLib.timeout_add(500, in_state)
 
 
 GLib.timeout_add(1500, report)
 Gtk.main()
 EOF
+cat > "$run/accent4.py" <<'EOF'
+# Print three words: "accent" when GTK 4 draws a suggested button in the theme's accent colour
+# (the middle of a button without a label is its background), then "sel" for a selected row of a
+# navigation sidebar under the pointer and while pressed when it keeps the selection colour (read
+# at its end, away from the label); else what was drawn.
+import gi
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+gi.require_version("Graphene", "1.0")
+from gi.repository import Gdk, GLib, Graphene, Gtk
+
+window = Gtk.Window()
+box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+button = Gtk.Button()
+button.add_css_class("suggested-action")
+button.set_size_request(60, 30)
+side = Gtk.ListBox()
+side.add_css_class("navigation-sidebar")
+side.append(Gtk.Label(label="Home", xalign=0))
+side.set_size_request(160, -1)
+box.append(button)
+box.append(side)
+window.set_child(box)
+window.present()
+side.select_row(side.get_row_at_index(0))
+loop = GLib.MainLoop()
+
+
+def drawn(widget, x, name, word):
+    w, h = widget.get_width(), widget.get_height()
+    snapshot = Gtk.Snapshot()
+    Gtk.WidgetPaintable.new(widget).snapshot(snapshot, w, h)
+    rect = Graphene.Rect().init(0, 0, w, h)
+    texture = widget.get_native().get_renderer().render_texture(snapshot.to_node(), rect)
+    down = Gdk.TextureDownloader.new(texture)
+    down.set_format(Gdk.MemoryFormat.R8G8B8A8)
+    data, stride = down.download_bytes()
+    data = data.get_data()
+    at = (h // 2) * stride + 4 * x(w)
+    px = tuple(data[at:at + 3])
+    found, c = widget.get_style_context().lookup_color(name)
+    want = tuple(round(v * 255) for v in (c.red, c.green, c.blue)) if found else None
+    return word if px == want else "no%s(%02X%02X%02X,want:%s)" % ((word,) + px + (want,))
+
+
+def report():
+    out = [drawn(button, lambda w: w // 2, "accent_bg_color", "accent")]
+    # The row under the pointer, then pressed: each state is set, then drawn on a later frame,
+    # when GTK has restyled the row.
+    row, states = side.get_row_at_index(0), [Gtk.StateFlags.PRELIGHT, Gtk.StateFlags.ACTIVE]
+
+    def in_state():
+        out.append(drawn(row, lambda w: w - 8, "theme_selected_bg_color", "sel"))
+        row.unset_state_flags(states.pop(0))
+        if not states:
+            print(*out, flush=True)
+            loop.quit()
+            return False
+        row.set_state_flags(states[0], False)
+        return True
+    row.set_state_flags(states[0], False)
+    GLib.timeout_add(300, in_state)
+    return False
+
+
+GLib.timeout_add(1500, report)
+loop.run()
+EOF
 measure() { # THEME: the measures, in $run/THEME
 	rc=0
 	XDG_RUNTIME_DIR="$run/xdg" WLR_BACKENDS=headless WLR_RENDERER=pixman GTK_THEME=$1 LANG=C.UTF-8 \
-		timeout 60 labwc -s "sh -c 'python3 $run/bars.py > $run/$1 2>$run/$1.err; labwc --exit'" \
+		GSK_RENDERER=cairo timeout 60 labwc -s "sh -c 'python3 $run/bars.py > $run/$1 2>$run/$1.err;
+			python3 $run/accent4.py > $run/$1.4 2>$run/$1.4.err; labwc --exit'" \
 		> "$run/labwc.log" 2>&1 || rc=$?
 }
 # The list row under adw-gtk3 alone, which Chamarel should not change
 measure adw-gtk3
-read -r _ _ _ _ _ adw_row _ _ < "$run/adw-gtk3" || { echo "no measure under adw-gtk3 (labwc exit $rc)"; exit 1; }
+read -r _ _ _ _ _ adw_row _ _ _ _ < "$run/adw-gtk3" || { echo "no measure under adw-gtk3 (labwc exit $rc)"; exit 1; }
 for t in $themes; do
 	measure "$t"
-	read -r room shown chooser subtitle close row mark tree < "$run/$t" || {
+	read -r room shown chooser subtitle close row mark tree places press < "$run/$t" || {
 		echo "$t: no measure of the header bars (labwc exit $rc)"; tail -n 5 "$run/$t.err"; exit 1; }
 	bad=
 	[ "$room" = 33 ] || bad="$bad; a header bar with room for a subtitle is $room px"
@@ -226,5 +348,11 @@ for t in $themes; do
 	[ -z "$bad" ] || { echo "$t: GTK 3 title bars, 33 px expected (32 and the bottom border)$bad"; exit 1; }
 	[ "$mark" = bar ] || { echo "$t: a selected sidebar row has no 3 px bar of its own colour at its start: $mark"; exit 1; }
 	[ "$tree" = bar ] || { echo "$t: a selected row of a sidebar tree view has no 3 px bar at its start: $tree"; exit 1; }
+	[ "$places" = bar ] || { echo "$t: a selected row of the places sidebar has no straight 3 px bar at its start: $places"; exit 1; }
+	[ "$press" = bar ] || { echo "$t: a selected places row while pressed loses its bar or colour: $press"; exit 1; }
+	read -r accent hover4 press4 < "$run/$t.4" || { echo "$t: no GTK 4 measure"; tail -n 5 "$run/$t.4.err"; exit 1; }
+	[ "$accent" = accent ] || { echo "$t: GTK 4 draws a suggested button off the theme's accent: $accent"; exit 1; }
+	[ "$hover4" = sel ] || { echo "$t: GTK 4: a selected sidebar row under the pointer loses its colour: $hover4"; exit 1; }
+	[ "$press4" = sel ] || { echo "$t: GTK 4: a selected sidebar row while pressed loses its colour: $press4"; exit 1; }
 done
 echo "theme test: ok"

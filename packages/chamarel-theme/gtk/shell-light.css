@@ -38,11 +38,12 @@
   border: 1px solid #D2C8B2; border-bottom-width: 3px; }
 .xfce4-panel .tasklist button:hover { background-color: #E6DECB; }
 .xfce4-panel .tasklist button:checked { background-color: #BFE1CD; border-color: #256657; border-bottom-color: #256657; }
-/* A window that wants attention: xfce4-panel blinks its button by toggling suggested-action. */
-.xfce4-panel .tasklist button.suggested-action { background-color: #FFB347; border-color: #FFB347; }
-.xfce4-panel .tasklist button.suggested-action label { color: #0E2620; }
 .xfce4-panel .tasklist button.minimized { background-color: transparent; }
 .xfce4-panel .tasklist button.minimized label { color: #676051; font-style: italic; }
+/* A window that wants attention: xfce4-panel blinks its button by toggling suggested-action.
+   After the minimized rules, so a minimized window asking for the user shows it too. */
+.xfce4-panel .tasklist button.suggested-action { background-color: #FFB347; border-color: #FFB347; }
+.xfce4-panel .tasklist button.suggested-action label { color: #0E2620; }
 
 /* Applications menu */
 #whiskermenu-window { background-color: #F5EFE3; color: #0E2620; border: 1px solid #D2C8B2; }

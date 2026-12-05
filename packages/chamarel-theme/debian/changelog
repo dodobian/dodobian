@@ -4,8 +4,13 @@ chamarel-theme (0.2.0) unstable; urgency=medium
     darker one (#1E594B) by night; the inactive one a pale sea by day. The
     selection is a light, warm sea, and a selected sidebar row (a list or a
     tree, as in Thunar) or Applications menu category starts with a 3 px
-    bar, so where you are reads from the bar. A selected row keeps its
-    colour under the pointer, when pressed and in an unfocused window.
+    bar, so where you are reads from the bar. The bar runs straight down a
+    rounded sidebar row (the row is square at its start) and stays while
+    the row is pressed. A selected row keeps its colour under the pointer,
+    when pressed and in an unfocused window, in GTK 3 and GTK 4.
+  * GTK 4 applications take the theme's accent: adw-gtk3's tweaks set
+    libadwaita's blue after our colours were read, so suggested buttons,
+    switches and focus rings were blue in every variant.
   * The close button of the active window is a light coral with a dark
     cross, the hibiscus with a warm white cross under the pointer; an
     inactive window keeps a quiet circle with a quiet cross.

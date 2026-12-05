@@ -32,6 +32,8 @@
 @define-color theme_selected_fg_color #0E2620;
 @define-color theme_unfocused_selected_bg_color #BFE1CD;
 @define-color theme_unfocused_selected_fg_color #0E2620;
+/* The bar at the start of a selected sidebar row, by name, so the package test can compare. */
+@define-color chamarel_sel_mark #256657;
 
 /* Title bars drawn by the applications themselves follow the labwc ones: the inactive one is
    quiet, so its text takes the quiet colour instead of the active title's. */
@@ -67,9 +69,15 @@ button.toggle:checked, .linked > button:checked, toolbar button:checked {
 row.activatable:selected:hover, row.activatable:selected:active, row.activatable:selected:backdrop,
 row.activatable:selected.has-open-popup {
   background-color: #BFE1CD; color: #0E2620; }
+/* The bar, also while the row is pressed (adw-gtk3 takes the shadow off a pressed places row). A
+   sidebar row is rounded, and an inset shadow follows the curve: the selected row is square at its
+   start, so the bar runs straight from top to bottom, as in a tree view. */
 placessidebar row:selected, .sidebar row:selected, .navigation-sidebar row:selected,
+placessidebar row:selected:active, .sidebar row:selected:active, .navigation-sidebar row:selected:active,
 .sidebar treeview.view:selected {
   box-shadow: inset 3px 0 0 0 #256657; }
+placessidebar row:selected, .sidebar row:selected, .navigation-sidebar row:selected {
+  border-top-left-radius: 0; border-bottom-left-radius: 0; }
 placessidebar row:selected label, placessidebar row:selected image,
 .sidebar row:selected label, .sidebar row:selected image { color: #0E2620; }
 

@@ -36,9 +36,11 @@ while read -r theme apps shell; do
 	cp gtk/titlebars.css "$d/gtk-3.0/titlebars.css"
 	printf '@import url("file://%s/%s/gtk-3.0/gtk.css");\n@import url("apps.css");\n@import url("shell.css");\n@import url("titlebars.css");\n' \
 		"$base" "$adw" > "$d/gtk-3.0/gtk.css"
-	# GTK 4 has no panel of ours, so only the applications' colours.
+	# GTK 4 has no panel of ours, so only the applications' colours, and the accent taken back
+	# from adw-gtk3's tweaks (GTK 4 only, no colours: the same in every theme).
 	cp "gtk/apps-$apps.css" "$d/gtk-4.0/apps.css"
-	printf '@import url("file://%s/%s/gtk-4.0/gtk.css");\n@import url("apps.css");\n' \
+	cp gtk/gtk4.css "$d/gtk-4.0/gtk4.css"
+	printf '@import url("file://%s/%s/gtk-4.0/gtk.css");\n@import url("apps.css");\n@import url("gtk4.css");\n' \
 		"$base" "$adw" > "$d/gtk-4.0/gtk.css"
 
 	cat "labwc/frames-$apps" "labwc/shell-$shell" > "$d/labwc/themerc"
