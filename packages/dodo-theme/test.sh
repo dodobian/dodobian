@@ -19,12 +19,21 @@ skin=/usr/share/mc/skins/chamarel.ini
 echo "mc skin"
 [ -s "$skin" ] || { echo "no mc skin at $skin"; exit 1; }
 
-# Every "key = fg;bg[;attributes]" line (an empty fg or bg is the terminal's default), whatever the
-# colour names: a name outside the list below, colorNNN or a capital, is refused with its pair.
-grep -E '^[[:space:]]*[A-Za-z_]+[[:space:]]*=[^#]*;' "$skin" > "$work/lines" || true
+# Every "key = fg;bg[;attributes]" line of the colour sections (not [skin], [Lines] or a widget's
+# characters), whatever the colour names: a name outside the list below, colorNNN or a capital, is
+# refused with its pair. An empty fg or bg is the terminal's default, a value without ";" a colour
+# on the default background; an empty value is mc's own colour for it and is skipped.
+awk '/^\[/ { sec = $0; next }
+	sec == "[skin]" || sec == "[Lines]" || sec ~ /^\[widget-/ { next }
+	/^[[:space:]]*[A-Za-z_]+[[:space:]]*=/ {
+		v = $0; sub(/^[^=]*=[[:space:]]*/, "", v); sub(/[[:space:]]+$/, "", v)
+		if (v == "") next
+		if (v !~ /;/) v = v ";"
+		print v
+	}' "$skin" > "$work/lines"
 n=$(grep -c . "$work/lines") || true
 [ "$n" -gt 40 ] || { echo "mc skin: only $n colour lines read: the check below would see too little"; exit 2; }
-bad=$(sed 's/^[^=]*=[[:space:]]*//; s/[[:space:]]*$//' "$work/lines" | sort -u | while IFS=';' read -r fg bg _; do
+bad=$(sort -u "$work/lines" | while IFS=';' read -r fg bg _; do
 	fg=${fg:-default}; bg=${bg:-default}
 	case "$fg;$bg" in
 	default\;default) ;;
