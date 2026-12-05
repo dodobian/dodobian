@@ -11,7 +11,8 @@
 #     Kora's above, our trash, our session buttons under Whisker's names; at scale 2 from the
 #     Scale=2 directories;
 #   - no Tela folder is left blue, and the folders share their colour with our home;
-#   - no folder keeps a white sheet or symbol, and Tela's sheet and symbol share the paper of our home;
+#   - every folder of Tela's, its hard-coloured ones too, and our home and desktop draw their sheet and
+#     symbol in the paper of /pkg/colours and keep no other light colour (white in any spelling);
 #   - our symbolic icons have no strokes (GTK fills them).
 apt-get install -y -qq --no-install-recommends python3-gi gir1.2-gtk-3.0 gtk-update-icon-cache >/dev/null
 
@@ -113,28 +114,68 @@ c=$(grep -o 'fill="#[0-9A-Fa-f]\{6\}"' "$p/default-user-home.svg" | sed -n 1p)
 if [ -z "$c" ] || ! grep -q "$c" "$p/default-folder.svg"; then
 	echo "the folders are not in the colour of our home ($c)"; exit 1
 fi
-# The sheet and the symbol of every folder are the paper, not white: Tela's folders (the ones with
-# its highlight class) and our home and desktop.
-: > /tmp/folders
-for f in "$p"/*.svg; do
-	if [ ! -L "$f" ] && grep -q 'ColorScheme-Highlight' "$f"; then echo "$f" >> /tmp/folders; fi
-done
-echo "$p/default-user-home.svg" >> /tmp/folders
-echo "$p/default-user-desktop.svg" >> /tmp/folders
-[ "$(grep -c . /tmp/folders)" -gt 40 ] || { echo "too few folders to check: $(grep -c . /tmp/folders)"; exit 2; }
-while read -r f; do
-	if grep -q -i -E '#fff(fff)?([^0-9a-f]|$)|white' "$f"; then echo "white left in $f"; exit 1; fi
-done < /tmp/folders
-# One paper everywhere: the sheet of Tela's folder, the sheet of our home (the same path) and the
-# symbol Tela draws in currentColor on its class line.
-sheet() { grep 'd="m11.016 13.984' "$1" | grep -o 'fill="[^"]*"'; }
-tela=$(sheet "$p/default-folder.svg") || { echo "no sheet in default-folder.svg"; exit 1; }
-ours=$(sheet "$p/default-user-home.svg") || { echo "no sheet in default-user-home.svg"; exit 1; }
-symbol=$(grep 'class="ColorScheme-Background"' "$p/default-folder-documents.svg" | grep -o 'fill="[^"]*"') ||
-	{ echo "no symbol in default-folder-documents.svg"; exit 1; }
-if [ "$tela" != "$ours" ] || [ "$symbol" != "$tela" ]; then
-	echo "the paper differs: Tela sheet $tela, our sheet $ours, Tela symbol $symbol"; exit 1
-fi
+# One paper everywhere, no white left: every folder of Tela's (an icon holding Tela's sheet path or the
+# folder colour; Kora's folders hold neither) and our home and desktop draw their sheet and symbol in
+# the paper (a symbol in currentColor takes the colour of its class) and keep no other light colour
+# (every channel at least F0, in any spelling: #fff, #ffffffff, rgb(255, 255, 255), white).
+folder=$(sed -n 's/^folder=//p' /pkg/colours); paper=$(sed -n 's/^paper=//p' /pkg/colours)
+[ -n "$folder" ] && [ -n "$paper" ] || { echo "no folder or paper in /pkg/colours"; exit 2; }
+rc=0; python3 -I - "$p" "$folder" "$paper" > /tmp/paper <<'EOF' || rc=$?
+import os, re, sys
+places, folder, paper = sys.argv[1], sys.argv[2].upper(), sys.argv[3].upper()
+SHEET = 'd="m11.016 13.984'
+
+
+def colours(text):
+    for m in re.finditer(r"#([0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![0-9a-fA-F])", text):
+        h = m.group(1)
+        h = "".join(c * 2 for c in h[:3]) if len(h) in (3, 4) else h[:6]
+        yield m.group(0), h.upper()
+    for m in re.finditer(r"rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)", text):
+        yield m.group(0), "%02X%02X%02X" % tuple(min(int(v), 255) for v in m.groups())
+    for m in re.finditer(r"\bwhite\b", text, re.I):
+        yield m.group(0), "FFFFFF"
+
+
+def light(h):
+    return all(int(h[i:i + 2], 16) >= 0xF0 for i in (0, 2, 4))
+
+
+def fill(el, text):
+    m = re.search(r'fill\s*[:=]\s*"?\s*([^";\s/>]+)', el)
+    v = m.group(1) if m else None
+    if v and v.lower() == "currentcolor":
+        c = re.search(r'class="([^"]+)"', el)
+        s = c and re.search(r"\.%s\s*\{\s*color:\s*([^;\s}]+)" % re.escape(c.group(1).split()[0]), text)
+        v = s.group(1) if s else "currentColor-unset"
+    return v.upper() if v else None
+
+
+n, bad = 0, []
+for name in sorted(os.listdir(places)):
+    f = os.path.join(places, name)
+    if not name.endswith(".svg") or os.path.islink(f):
+        continue
+    text = open(f).read()
+    if SHEET not in text and folder not in text.upper():
+        continue
+    n += 1
+    for spelled, h in colours(text):
+        if light(h) and "#" + h != paper:
+            bad.append(f"{name}: a light colour {spelled}")
+    for el in re.findall(r"<path\b[^>]*>", text, re.S):
+        if SHEET in el and fill(el, text) != paper:
+            bad.append(f"{name}: the sheet is {fill(el, text)}")
+        if "ColorScheme-Background" in el and fill(el, text) != paper:
+            bad.append(f"{name}: the symbol is {fill(el, text)}")
+print(n)
+for b in bad:
+    print(b)
+sys.exit(1 if bad else 0)
+EOF
+# (a failure to read the folders prints no count, which the next line refuses)
+[ "$(sed -n 1p /tmp/paper)" -gt 60 ] || { echo "too few folders to check: $(sed -n 1p /tmp/paper)"; exit 2; }
+[ "$rc" = 0 ] || { echo "the folders are not one paper ($paper):"; sed 1d /tmp/paper | head -n 20; exit 1; }
 # The trash is ours, never Tela's (the owner turned Tela's down).
 ! grep -q 'ColorScheme' "$p/user-trash.svg" || { echo "the trash is Tela's"; exit 1; }
 # GTK fills every shape of a symbolic icon with the text colour, so a stroked line would come out
