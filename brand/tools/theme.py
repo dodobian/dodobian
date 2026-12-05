@@ -8,6 +8,9 @@ Run:    python3 brand/tools/theme.py          write every target of brand/palett
 Input:  brand/palette.json (brand colours, roles, targets) and the targets' *.in templates
 Output: the targets' output files, e.g. packages/chamarel-theme/labwc/frames-light (stdlib only)
 
+The palette's form is checked first, whole (objects, lists and text where they belong); a palette
+of the wrong form is refused by name before anything is computed from it.
+
 A template names roles, never colours:
     @@primary@@           #0E6E73
     @@shadow/66@@         #0E262066   (hex alpha appended, for labwc)
@@ -27,6 +30,9 @@ is a role, or a translucent role over what lies under it: "title-fg/33 over titl
 translucent is never judged as if it were solid: every translucent use in a template (role and
 opacity) is judged by a pair over what lies under it, or is listed in "alpha-decor" with the reason
 nothing has to read on it (a shadow, a fade). A pair or a decor entry no template draws is refused.
+The pairs are a list people keep, not a model of what is drawn on what: the tool checks every pair
+it is given and that each translucency is judged at least once, never that the list is complete
+(a colour drawn on two backgrounds needs a pair for each). Review reads the list.
 Where a variant has terminal roles, ANSI black, bright black, white and bright white must go from
 dark to light in that order, or programs that draw black on white (mc, htop, status lines) lose
 their text.
@@ -43,11 +49,14 @@ HEX = re.compile(r"#[0-9A-Fa-f]{6}")  # always fullmatch: "$" would let a traili
 TOKEN = re.compile(r"@@([a-z][a-z0-9-]*)(?:/([0-9A-Fa-f]{2})|\s+(rgba|alpha)\s+([0-9.]+))?@@")
 OPACITY = re.compile(r"0|1|0?\.[0-9]+|1\.0+")
 # A colour in a pair: a role, or a translucent role over a role or #RRGGBB.
-ITEM = re.compile(r"([a-z][a-z0-9-]*)(?:/([0-9A-F]{2}) over (#[0-9A-F]{6}|[a-z][a-z0-9-]*))?")
+ITEM = re.compile(r"([a-z][a-z0-9-]*)(?:/([0-9A-Fa-f]{2}) over (#[0-9A-Fa-f]{6}|[a-z][a-z0-9-]*))?")
 # Colour literals a template must not hold. "#taskbar" is a CSS id, not a colour: a hex run
 # counts only when no name character follows it. Any length: GTK and xfce also read 12 digits.
+# A function is its name and "(" with nothing between, as CSS writes it, so "a lab (in prose)" in a
+# comment is not one; GTK's own functions make a colour from a role that no pair would judge.
 LITERAL = re.compile(r"#[0-9A-Fa-f]{3,}(?![0-9A-Za-z_-])"
-                     r"|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color-mix|color)\s*\(")
+                     r"|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color-mix|color"
+                     r"|alpha|shade|mix|lighter|darker)\(")
 # Least contrast per kind of pair (WCAG 2: 1.4.3 for text, 1.4.11 for graphics).
 KINDS = {"text": 4.5, "graphic": 3.0}
 # Dark to light, as terminal programs expect whatever the background.
@@ -66,10 +75,7 @@ def resolve_roles(palette: dict, variant: str, errors: list) -> dict:
     brand = palette["brand"]
     roles = {}
     for name, role in palette["variants"][variant].items():
-        value = role.get("color") if isinstance(role, dict) else None
-        if not isinstance(value, str):
-            errors.append(f"{variant}/{name}: no \"color\"")
-            continue
+        value = role["color"]
         if not HEX.fullmatch(value):
             if value not in brand:
                 errors.append(f"{variant}/{name}: {value!r} is neither a hex colour nor a brand colour")
@@ -107,6 +113,42 @@ def opacity_hex(value: str) -> str:
     return f"{round(float(value) * 255):02X}"
 
 
+def check_form(p, errors: list) -> None:
+    """The palette's form, whole: what every later step takes for granted."""
+    if not isinstance(p, dict):
+        errors.append("palette: not an object")
+        return
+    for key, kind, what in (("brand", dict, "an object"), ("variants", dict, "an object"),
+                            ("pairs", dict, "an object"), ("targets", list, "a list")):
+        if not isinstance(p.get(key), kind):
+            errors.append(f"{key}: missing or not {what}")
+    if errors:
+        return
+    for name, value in p["brand"].items():
+        if not isinstance(value, str):
+            errors.append(f"brand/{name}: {value!r} is not #RRGGBB")
+    for variant, roles in p["variants"].items():
+        if not isinstance(roles, dict):
+            errors.append(f"variants/{variant}: not an object of roles")
+            continue
+        for name, role in roles.items():
+            if not (isinstance(role, dict) and isinstance(role.get("color"), str)):
+                errors.append(f"{variant}/{name}: no \"color\"")
+    for variant, items in p["pairs"].items():
+        if not isinstance(items, list):
+            errors.append(f"pairs/{variant}: not a list of pairs")
+            continue
+        for pair in items:
+            if not (isinstance(pair, list) and len(pair) == 3 and all(isinstance(x, str) for x in pair)):
+                errors.append(f"pairs/{variant}: {pair!r} is not [foreground, background, kind] as text")
+    for t in p["targets"]:
+        if not (isinstance(t, dict) and all(isinstance(t.get(k), str) for k in ("template", "output", "variant", "comment"))):
+            errors.append(f"targets: {t!r} needs template, output, variant and comment as text")
+    decor = p.get("alpha-decor", {})
+    if not isinstance(decor, dict) or not all(isinstance(v, str) and v.strip() for v in decor.values()):
+        errors.append("alpha-decor: each entry is \"role/AA\": \"why nothing has to read on it\"")
+
+
 def check_shape(palette: dict, roles: dict, errors: list) -> None:
     """Pairs and targets that name what does not exist: refused before anything is computed."""
     pairs = palette.get("pairs", {})
@@ -118,13 +160,10 @@ def check_shape(palette: dict, roles: dict, errors: list) -> None:
             errors.append(f"pairs/{variant}: no such variant")
             continue
         for pair in items:
-            if not (isinstance(pair, list) and len(pair) == 3):
-                errors.append(f"pairs/{variant}: {pair!r} is not [foreground, background, kind]")
-                continue
-            if not isinstance(pair[2], str) or pair[2] not in KINDS:
+            if pair[2] not in KINDS:
                 errors.append(f"pairs/{variant}: kind {pair[2]!r} is not one of {', '.join(KINDS)}")
             for item in pair[:2]:
-                m = ITEM.fullmatch(item) if isinstance(item, str) else None
+                m = ITEM.fullmatch(item)
                 if not m:
                     errors.append(f"pairs/{variant}: {item!r} is not a role or 'role/AA over role or #RRGGBB'")
                     continue
@@ -133,18 +172,11 @@ def check_shape(palette: dict, roles: dict, errors: list) -> None:
                         errors.append(f"pairs/{variant}: unknown role '{name}'")
     seen = set()
     for t in palette["targets"]:
-        fields = [t.get(k) for k in ("template", "output", "variant", "comment")]
-        if not all(isinstance(f, str) for f in fields):
-            errors.append(f"targets: {t!r} needs template, output, variant and comment as text")
-            continue
         if t["variant"] not in roles:
             errors.append(f"targets: {t['output']}: no such variant '{t['variant']}'")
         if t["output"] in seen:
             errors.append(f"targets: {t['output']} is listed twice: one output, one template and variant")
         seen.add(t["output"])
-    decor = palette.get("alpha-decor", {})
-    if not isinstance(decor, dict) or not all(isinstance(v, str) and v.strip() for v in decor.values()):
-        errors.append("alpha-decor: each entry is \"role/AA\": \"why nothing has to read on it\"")
 
 
 def colour(item: str, r: dict) -> tuple:
@@ -152,6 +184,7 @@ def colour(item: str, r: dict) -> tuple:
     name, alpha, under = ITEM.fullmatch(item).groups()
     if not alpha:
         return r[name], None
+    alpha = alpha.upper()
     return over(r[name], alpha, under if under.startswith("#") else r[under]), f"{name}/{alpha}"
 
 
@@ -239,8 +272,11 @@ def main() -> int:
     except ValueError as e:
         return report([f"{PALETTE.relative_to(ROOT)}: {e}"], [])
     errors = []
+    check_form(palette, errors)
+    if errors:
+        return report(errors, [])  # nothing below can be read from a palette of the wrong form
     for name, value in palette["brand"].items():
-        if not isinstance(value, str) or not HEX.fullmatch(value):
+        if not HEX.fullmatch(value):
             errors.append(f"brand/{name}: {value!r} is not #RRGGBB")
 
     roles = {v: resolve_roles(palette, v, errors) for v in palette["variants"]}

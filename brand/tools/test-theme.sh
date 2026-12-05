@@ -108,6 +108,10 @@ printf '%s\n' 'x @@bg/40@@' >>"$work/t/a.in"
 palette 'P["pairs"]["light"].append(["fg", "bg/40 over bg", "text"])'
 python3 "$work/brand/tools/theme.py" >/dev/null 2>&1 || true
 check "a translucent colour over a role that reads passes" pass ""
+printf '%s\n' 'x @@bg/4a@@' >>"$work/t/a.in"
+palette 'P["pairs"]["light"].append(["fg", "bg/4a over #ffffff", "text"])'
+python3 "$work/brand/tools/theme.py" >/dev/null 2>&1 || true
+check "a pair in small letters is read as in capitals" pass ""
 printf '%s\n' 'x @@bg/40@@' >>"$work/t/a.in"
 check "a translucent colour judged by no pair is refused" fail "bg/40 is translucent in light and judged by no pair"
 printf '%s\n' 'x @@bg rgba 0.25@@' >>"$work/t/a.in"
@@ -138,7 +142,7 @@ check "a pair naming an unknown role is refused" fail "pairs/light: unknown role
 palette 'P["pairs"]["light"][0][2] = "body"'
 check "a pair of an unknown kind is refused" fail "pairs/light: kind 'body' is not one of"
 palette 'P["pairs"]["light"][0][2] = ["text"]'
-check "a pair whose kind is not text is refused" fail "pairs/light: kind ['text'] is not one of"
+check "a pair whose kind is not text is refused" fail "pairs/light: ['fg', 'bg', ['text']] is not [foreground, background, kind] as text"
 palette 'P["pairs"]["light"].append(["fg", "bg"])'
 check "a pair that is not three items is refused" fail "is not [foreground, background, kind]"
 palette 'P["pairs"]["dusk"] = []'
@@ -161,6 +165,22 @@ s = open(p).read()
 open(p, "w").write(s.replace("\"bg\": { \"color\": \"#FFFFFF\" },", 2 * "\"bg\": { \"color\": \"#FFFFFF\" },", 1))' "$work/brand/palette.json"
 check "a key given twice is refused" fail "key 'bg' given twice"
 
+# Form of the palette, checked whole before anything else.
+palette 'P["targets"] = ["t/a.in"]'
+check "a target that is not an object is refused" fail "targets: 't/a.in' needs template, output, variant and comment as text"
+palette 'P["variants"]["light"] = ["fg"]'
+check "a variant that is not an object is refused" fail "variants/light: not an object of roles"
+palette 'P["pairs"]["light"] = "fg on bg"'
+check "pairs that are not a list are refused" fail "pairs/light: not a list of pairs"
+palette 'del P["brand"]'
+check "a palette without brand colours is refused" fail "brand: missing or not an object"
+palette 'P["targets"] = {}'
+check "targets that are not a list are refused" fail "targets: missing or not a list"
+palette 'P["brand"]["dark"] = 16'
+check "a brand colour that is not text is refused" fail "brand/dark: 16 is not #RRGGBB"
+printf '[]\n' >"$work/brand/palette.json"
+check "a palette that is not an object is refused" fail "palette: not an object"
+
 # ANSI order.
 palette 'P["variants"]["light"]["ansi-white"]["color"] = "#222222"'
 check "ANSI white darker than bright black is refused" fail "light: ansi-bright-black must be darker than ansi-white"
@@ -172,13 +192,17 @@ check "ANSI bright white darker than white is refused" fail "light: ansi-white m
 # Templates.
 for lit in '#a1b2c3' '#abc' '#a1b2c3d4' '#FFFFFFFFFFFF' 'rgb(1,2,3)' 'rgba(1,2,3,1)' 'hsl(0,0%,0%)' \
 	'hsla(0,0%,0%,1)' 'hwb(0 0% 0%)' 'lab(0 0 0)' 'lch(0 0 0)' 'oklab(0 0 0)' 'oklch(0 0 0)' \
-	'color-mix(in srgb, red, blue)' 'color(srgb 0 0 0)'; do
+	'color-mix(in srgb, red, blue)' 'color(srgb 0 0 0)' 'alpha(@x, 0.5)' 'shade(@x, 1.1)' \
+	'mix(@x, @y, 0.5)' 'lighter(@x)' 'darker(@x)'; do
 	printf 'x %s\n' "$lit" >>"$work/t/a.in"
 	check "a colour literal $lit in a template is refused" fail "colour literal '${lit%%[(0-9]*}"
 done
 printf '%s\n' 'x #deadline #taskbar' >>"$work/t/a.in"
 python3 "$work/brand/tools/theme.py" >/dev/null 2>&1 || true
 check "a CSS id that starts with hex letters is not a colour" pass ""
+printf '%s\n' '/* the text color (a lab or lch name in prose) */' >>"$work/t/a.in"
+python3 "$work/brand/tools/theme.py" >/dev/null 2>&1 || true
+check "a colour word before a bracket in prose is not a function" pass ""
 printf '%s\n' 'x @@Bad@@' >>"$work/t/a.in"
 check "a malformed token is refused" fail "malformed token"
 printf '%s\n' 'x @@nope@@' >>"$work/t/a.in"
