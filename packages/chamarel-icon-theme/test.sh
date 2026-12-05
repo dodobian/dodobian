@@ -141,16 +141,33 @@ def light(h):
     return all(int(h[i:i + 2], 16) >= 0xF0 for i in (0, 2, 4))
 
 
-def fill(el, text):
-    # an element's fill; currentColor, or none of its own on an element of a colour-scheme class (a
-    # group whose shapes take currentColor), is the colour that class has in the icon's style
-    m = re.search(r'fill\s*[:=]\s*"?\s*([^";\s/>]+)', el)
-    v = m.group(1) if m else None
-    c = re.search(r'class="[^"]*\b(ColorScheme-[A-Za-z]+)', el)
-    if c and (v is None or v.lower() == "currentcolor"):
-        s = re.search(r"\.%s\s*\{\s*color:\s*([^;\s}]+)" % re.escape(c.group(1)), text)
-        v = s.group(1) if s else "currentColor-unset"
-    return v.upper() if v else None
+SHAPES = {"path", "rect", "circle", "ellipse", "polygon", "polyline", "use"}
+
+
+def drawn(text):
+    # what each shape of the icon is filled with, as SVG draws it: fill and color pass down from a
+    # group to what it holds, a colour-scheme class sets color from the icon's style, currentColor is
+    # the color there. Yields ("sheet", fill) for Tela's sheet and ("symbol", fill) for every shape
+    # in or of the ColorScheme-Background class (the symbol), unless it is not filled at all.
+    import xml.etree.ElementTree as ET
+    classes = dict(re.findall(r"\.(ColorScheme-[A-Za-z]+)\s*\{\s*color:\s*([^;\s}]+)", text))
+
+    def walk(el, fill, color, symbol):
+        own = dict(p.split(":", 1) for p in el.get("style", "").replace(" ", "").split(";") if ":" in p)
+        for c in el.get("class", "").split():
+            color = classes.get(c, color)
+            symbol = symbol or c == "ColorScheme-Background"
+        color = own.get("color", el.get("color", color))
+        fill = own.get("fill", el.get("fill", fill))
+        if el.tag.split("}")[-1] in SHAPES and fill.lower() != "none":
+            painted = (color if fill.lower() == "currentcolor" else fill).upper()
+            if el.get("d", "").startswith(SHEET[len('d="'):]):
+                yield "sheet", painted
+            elif symbol:
+                yield "symbol", painted
+        for child in el:
+            yield from walk(child, fill, color, symbol)
+    yield from walk(ET.fromstring(text), "#000000", "#000000", False)
 
 
 n, bad = 0, []
@@ -165,12 +182,10 @@ for name in sorted(os.listdir(places)):
     for spelled, h in colours(text):
         if light(h) and "#" + h != paper:
             bad.append(f"{name}: a light colour {spelled}")
-    # every element, not paths alone: Tela draws some symbols as groups or rectangles
-    for el in re.findall(r"<(?!/|\?|!|style\b|svg\b)[A-Za-z][^>]*>", text, re.S):
-        if SHEET in el and fill(el, text) != paper:
-            bad.append(f"{name}: the sheet is {fill(el, text)}")
-        if "ColorScheme-Background" in el and fill(el, text) != paper:
-            bad.append(f"{name}: the symbol is {fill(el, text)}")
+    # every shape, not paths alone: Tela draws some symbols as groups or rectangles
+    for part, painted in drawn(text):
+        if painted != paper:
+            bad.append(f"{name}: the {part} is {painted}")
 print(n)
 for b in bad:
     print(b)
