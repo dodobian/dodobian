@@ -32,9 +32,12 @@
 #     with its label in title-btn-fg, a step darker under the pointer and two pressed, not in the
 #     accent, which is the bar's own colour by day (GTK 3; measured in an unfocused window);
 #   - GTK 4: a header bar is 33 px (32 and the bottom line, as GTK 3's) whatever stands in it: nothing
-#     but the window's buttons, nothing but its title, an entry, a switch, a spin button, a drop-down, a menu button, a title
-#     with a subtitle (whose glyphs lie whole inside the bar); each of those and the close button
-#     stands in its middle; a button in a menu the bar opens is as tall as under adw-gtk3 alone; the
+#     but the window's buttons, nothing but its title, an entry, a switch, a spin button, a drop-down,
+#     a menu button, a title with a subtitle (whose glyphs lie whole inside the bar), buttons in a box,
+#     a button and an entry three levels down, an entry linked with a button, a stack switcher or a
+#     search entry as the title; and the file chooser's bar; each control and the close button
+#     stands in its middle; a button, an entry, a spin button and a subtitle in a menu the bar opens
+#     are as tall as under adw-gtk3 alone (and the menu opened); the
 #     close button is the theme's close with a cross of close-fg (faint unfocused, the hibiscus
 #     under the pointer even then), maximize under the pointer a circle of its own symbol's colour at
 #     15 %, the window's buttons 24 px apart centre to centre; it draws a
@@ -416,7 +419,7 @@ cat > "$run/accent4.py" <<'EOF'
 # selection colour (read at its end, away from the label), "wclose" for the close button as in an
 # unfocused window (faint), and as in one under the pointer (the hibiscus), "whover" for maximize
 # under the pointer (a circle of its symbol's colour at 15 %); else what was drawn. Last, the
-# height of a button in a menu a header bar opens.
+# heights of a button, an entry, a spin button and a subtitle in a menu a header bar opens, by commas.
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
@@ -433,7 +436,8 @@ Gtk.Settings.get_default().set_property("gtk-decoration-layout", ":minimize,maxi
 matrix = []
 
 
-def matrix_bar(name, item=None, title=None, window_buttons=True):
+def matrix_bar(name, item=None, title=None, window_buttons=True, controls=None):
+    # controls: what should stand in the bar's middle (the item itself unless named)
     w = Gtk.Window()
     b = Gtk.HeaderBar(show_title_buttons=window_buttons)
     if item is not None:
@@ -443,7 +447,16 @@ def matrix_bar(name, item=None, title=None, window_buttons=True):
     w.set_titlebar(b)
     w.set_child(Gtk.Label(label=name))
     w.present()
-    matrix.append((name, b, item))
+    matrix.append((name, b, controls if controls is not None else [item] if item is not None else []))
+
+
+def boxed(*children, style=None):
+    box = Gtk.Box(spacing=6 if style is None else 0)
+    if style is not None:
+        box.add_css_class(style)
+    for child in children:
+        box.append(child)
+    return box
 
 
 matrix_bar("plain")
@@ -452,17 +465,39 @@ matrix_bar("bare", window_buttons=False)
 matrix_bar("entry", Gtk.Entry())
 matrix_bar("switch", Gtk.Switch())
 matrix_bar("spin", Gtk.SpinButton.new_with_range(0, 100, 1))
-matrix_bar("drop", Gtk.DropDown.new_from_strings(["One", "Two"]))
+drop = Gtk.DropDown.new_from_strings(["One", "Two"])
+matrix_bar("drop", drop, controls=[drop.get_first_child()])
 titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
 subtitle = Gtk.Label(label="~/Documents")
 subtitle.add_css_class("subtitle")
 titles.append(Gtk.Label(label="Title", css_classes=["title"]))
 titles.append(subtitle)
 matrix_bar("sub", title=titles)
+# Controls deeper in the bar: buttons in a box, a button and an entry three levels down (a revealer,
+# a box), an entry in a linked group with a button, a stack switcher and a search entry as the title
+nested = [Gtk.Button(label="A"), Gtk.Button(label="B")]
+matrix_bar("nested", boxed(*nested), controls=nested)
+deep = [Gtk.Button(label="Deep"), Gtk.Entry()]
+matrix_bar("deep", Gtk.Revealer(reveal_child=True, child=boxed(*deep)), controls=deep)
+linked = [Gtk.Entry(), Gtk.Button(label="Go")]
+matrix_bar("linked", boxed(*linked, style="linked"), controls=linked)
+stack = Gtk.Stack()
+stack.add_titled(Gtk.Label(label="1"), "day", "Day")
+stack.add_titled(Gtk.Label(label="2"), "week", "Week")
+switcher = Gtk.StackSwitcher(stack=stack)
+matrix_bar("switcher", title=switcher, controls=[switcher.get_first_child()])
+title_entry = Gtk.SearchEntry()
+matrix_bar("titleentry", title=title_entry, controls=[title_entry])
+# A menu the bar opens, with a button, an entry, a spin button and a subtitle in it: their sizes stay
+# libadwaita's
 menu = Gtk.MenuButton(label="Menu")
-menu_item = Gtk.Button(label="Item")
-menu.set_popover(Gtk.Popover(child=menu_item))
-matrix_bar("menu", menu)
+in_menu = [Gtk.Button(label="Item"), Gtk.Entry(), Gtk.SpinButton.new_with_range(0, 9, 1),
+           Gtk.Label(label="~/Documents", css_classes=["subtitle"])]
+menu_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+for widget in in_menu:
+    menu_box.append(widget)
+menu.set_popover(Gtk.Popover(child=menu_box))
+matrix_bar("menu", menu, controls=[menu.get_first_child()])
 window = Gtk.Window()
 box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
 button = Gtk.Button()
@@ -552,8 +587,12 @@ def bars33():
 
 
 def middle():
-    found = [(name, b, item) for name, b, item in matrix if item is not None] + [("close", bar, find_close(bar))]
-    bad = [f"{name}:{centred4(b, item)}" for name, b, item in found if centred4(b, item) != "centred"]
+    found = [(name, b, c) for name, b, controls in matrix for c in controls] + [("close", bar, find_close(bar))]
+    bad = [f"{name}:{centred4(b, c)}" for name, b, c in found if centred4(b, c) != "centred"]
+    # and the entry of a linked group as tall as the button beside it
+    sizes = {c.get_height() for name, b, controls in matrix if name == "linked" for c in controls}
+    if len(sizes) != 1:
+        bad.append("linked:" + "/".join(map(str, sorted(sizes))))
     return "middle" if not bad else "nomiddle(" + ",".join(bad) + ")"
 
 
@@ -583,19 +622,21 @@ def gap24(bar):
 
 def whover(button):
     # maximize under the pointer: its image is a circle of the image's own colour at 15 % (alpha 38
-    # of 255, within 2), read 3 px in from its start at half its height
+    # of 255, within 2), read 3 px in from its start at half its height, premultiplied as drawn (a
+    # colour taken back from alpha 38 can be 3 off)
     image = button.get_first_child()
     w, h = image.get_width(), image.get_height()
     snapshot = Gtk.Snapshot()
     Gtk.WidgetPaintable.new(image).snapshot(snapshot, w, h)
     texture = image.get_native().get_renderer().render_texture(snapshot.to_node(), Graphene.Rect().init(0, 0, w, h))
     down = Gdk.TextureDownloader.new(texture)
-    down.set_format(Gdk.MemoryFormat.R8G8B8A8)
+    down.set_format(Gdk.MemoryFormat.R8G8B8A8_PREMULTIPLIED)
     data, stride = down.download_bytes()
     at = (h // 2) * stride + 4 * 3
     px = tuple(data.get_data()[at:at + 4])
     c = image.get_color()
-    want = tuple(round(v * 255) for v in (c.red, c.green, c.blue)) + (round(c.alpha * 0.15 * 255),)
+    a = c.alpha * 0.15
+    want = tuple(round(v * a * 255) for v in (c.red, c.green, c.blue)) + (round(a * 255),)
     near = all(abs(p - q) <= 2 for p, q in zip(px, want))
     return "whover" if near else "nowhover(%02X%02X%02X/%d,want:%02X%02X%02X/%d)" % (px + want)
 
@@ -633,7 +674,7 @@ def report():
         if widget is not None:
             widget.unset_state_flags(flag)
         if not steps:
-            out.append(menu_item.get_height())
+            out.append(",".join(str(w.get_height()) for w in in_menu))
             print(*out, flush=True)
             loop.quit()
             return False
@@ -648,19 +689,42 @@ def report():
 GLib.timeout_add(1500, report)
 loop.run()
 EOF
+cat > "$run/chooser4.py" <<'EOF'
+# Print the height of the header bar of GTK 4's own file chooser, the dialog every program gets
+# (Chrome's among them). On its own: it comes up late and would cover the windows accent4.py draws.
+import gi
+gi.require_version("Gtk", "4.0")
+from gi.repository import GLib, Gtk
+
+Gtk.Settings.get_default().set_property("gtk-font-name", "Noto Sans 10")
+chooser = Gtk.FileChooserDialog(title="Open", action=Gtk.FileChooserAction.OPEN)
+chooser.present()
+loop = GLib.MainLoop()
+
+
+def report():
+    print(chooser.get_titlebar().get_height(), flush=True)
+    loop.quit()
+    return False
+
+
+GLib.timeout_add(1500, report)
+loop.run()
+EOF
 measure() { # THEME: the measures, in $run/THEME
 	rc=0
 	XDG_RUNTIME_DIR="$run/xdg" WLR_BACKENDS=headless WLR_RENDERER=pixman GTK_THEME=$1 LANG=C.UTF-8 \
 		GSK_RENDERER=cairo timeout 60 labwc -s "sh -c 'python3 $run/bars.py > $run/$1 2>$run/$1.err;
-			python3 $run/accent4.py > $run/$1.4 2>$run/$1.4.err; labwc --exit'" \
+			python3 $run/accent4.py > $run/$1.4 2>$run/$1.4.err;
+			python3 $run/chooser4.py > $run/$1.c 2>$run/$1.c.err; labwc --exit'" \
 		> "$run/labwc.log" 2>&1 || rc=$?
 }
 # The list row under adw-gtk3 alone, which Chamarel should not change
 measure adw-gtk3
 read -r _ _ _ _ _ adw_row _ < "$run/adw-gtk3" || { echo "no measure under adw-gtk3 (labwc exit $rc)"; exit 1; }
-# and the height of a button in a menu a GTK 4 header bar opens, the last of its measures
+# and the heights of the controls in a menu a GTK 4 header bar opens, the last of its measures
 adw_menu=$(awk '{ print $NF }' "$run/adw-gtk3.4")
-[ -n "$adw_menu" ] || { echo "no GTK 4 measure under adw-gtk3"; tail -n 5 "$run/adw-gtk3.4.err"; exit 1; }
+case ,$adw_menu, in ,, | *,0,*) echo "no GTK 4 menu measure under adw-gtk3: '$adw_menu'"; tail -n 5 "$run/adw-gtk3.4.err"; exit 1 ;; esac
 for t in $themes; do
 	measure "$t"
 	read -r room shown chooser subtitle close row mark tree places gap wclose wclosed titlebtn titlehover titleactive press \
@@ -695,7 +759,11 @@ for t in $themes; do
 	[ "$wcross4" = wcross ] || { echo "$t: GTK 4's close button has no cross of close-fg (or faint-fg): $wcross4"; exit 1; }
 	[ "$wclosehb4" = wclose ] || { echo "$t: GTK 4's close button in an unfocused window under the pointer is off close-hover: $wclosehb4"; exit 1; }
 	[ "$whover4" = whover ] || { echo "$t: GTK 4 maximize under the pointer is no circle of its symbol's colour at 15 %: $whover4"; exit 1; }
-	[ "$menu4" = "$adw_menu" ] || { echo "$t: a button in a menu a GTK 4 title bar opens is $menu4 px, $adw_menu under adw-gtk3"; exit 1; }
+	read -r chooser4 < "$run/$t.c" || { echo "$t: no measure of GTK 4's file chooser"; tail -n 5 "$run/$t.c.err"; exit 1; }
+	[ "$chooser4" = 33 ] || { echo "$t: the header bar of GTK 4's file chooser is $chooser4 px, not 33"; exit 1; }
+	case ,$menu4, in *,0,*) echo "$t: a menu a GTK 4 title bar opens did not open (its controls: $menu4 px)"; exit 1 ;; esac
+	[ "$menu4" = "$adw_menu" ] || {
+		echo "$t: a button, entry, spin button and subtitle in a menu a GTK 4 title bar opens are $menu4 px, $adw_menu under adw-gtk3"; exit 1; }
 	[ "$accent" = accent ] || { echo "$t: GTK 4 draws a suggested button off the theme's accent: $accent"; exit 1; }
 	[ "$hb4" = hb33 ] || { echo "$t: a GTK 4 header bar is not 33 px (32 and the bottom line, as GTK 3's): $hb4"; exit 1; }
 	[ "$centred4" = centred ] || { echo "$t: a button of a GTK 4 title bar is not in its middle: $centred4"; exit 1; }
