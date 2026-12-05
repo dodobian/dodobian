@@ -1,8 +1,8 @@
 /* Chamarel GTK 3 title bars: 32 px, level with the labwc title bar (decision of 03.12, variant C).
    SPDX-License-Identifier: GPL-2.0-or-later
    adw-gtk3 copies libadwaita: header bars of 46 px with buttons of about 34 px, next to labwc title
-   bars of about 32 px. GTK 3 only: GTK 4 and libadwaita keep their own sizes. The rules name
-   .titlebar because adw-gtk3's do, and the more specific selector wins. */
+   bars of about 32 px. GTK 3 only (GTK 4 has titlebars.css of its own); no palette colours. The
+   rules name .titlebar because adw-gtk3's do, and the more specific selector wins. */
 headerbar.titlebar, .titlebar:not(headerbar) { min-height: 32px; padding: 0 4px; }
 /* Buttons of 22 px with type a little smaller (the owner's choice of 05.12, variant B), 4 px above and
    below (a GTK 3 button with its label is 24 px: 4 + 24 + 4 = 32): a GTK 3 header bar stretches its
@@ -11,6 +11,9 @@ headerbar.titlebar, .titlebar:not(headerbar) { min-height: 32px; padding: 0 4px;
 .titlebar button.image-button { padding: 0 3px; }
 /* The window's buttons 4 px apart, as labwc's: GTK 3 puts 6 px between them itself, not through CSS. */
 .titlebar button.titlebutton { min-height: 20px; min-width: 20px; margin: 0 -1px; padding: 0; }
+/* Minimize and maximize under the pointer: a circle of the symbol's own colour, faint, so it shows
+   on any bar, the light flat ones too (a white one did not) */
+headerbar button.titlebutton:hover:not(.close):not(.appmenu) { background-color: alpha(currentColor, 0.15); }
 .titlebar entry, .titlebar spinbutton, .titlebar combobox button, .titlebar switch {
   min-height: 24px; padding-top: 0; padding-bottom: 0; margin-top: 0; margin-bottom: 0; }
 

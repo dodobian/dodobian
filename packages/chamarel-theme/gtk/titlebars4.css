@@ -1,9 +1,9 @@
-/* Chamarel GTK 4 title bars: 32 px and the bottom line, level with GTK 3's and the labwc title bar (decision of 03.12).
-   SPDX-License-Identifier: GPL-2.0-or-later
+/* Chamarel GTK 4 title bars: 33 px, the bottom line within, level with GTK 3's and the labwc title bar
+   (decisions of 03.12 and 05.12). SPDX-License-Identifier: GPL-2.0-or-later
    libadwaita (through adw-gtk3's gtk-4.0) draws header bars of 46 px with buttons of about 34 px.
-   GTK 4 only, imported after apps.css; no colours. Its heights come from selectors of several
-   strengths (a window's title bar, a toolbar view's top bar, some kinds of window): each is named
-   here as written there, so the same strength, later, wins. */
+   GTK 4 only, imported after apps.css; no palette colours. Its heights come from selectors of
+   several strengths (a window's title bar, a toolbar view's top bar, some kinds of window): each is
+   named here as written there, so the same strength, later, wins. */
 headerbar,
 window:not(.ssd-frame) > headerbar.titlebar, window:not(.ssd-frame) > .titlebar headerbar,
 window:not(.ssd-frame) > headerbar.titlebar.default-decoration, window:not(.ssd-frame) > .titlebar headerbar.default-decoration,
@@ -17,11 +17,9 @@ window.appchooser:not(.ssd-frame) headerbar.titlebar, window.shortcuts:not(.ssd-
 window.print:not(.ssd-frame) headerbar.default-decoration.titlebar, window.pagesetup:not(.ssd-frame) headerbar.default-decoration.titlebar,
 window.aboutdialog:not(.ssd-frame) headerbar.default-decoration.titlebar, window.colorchooser:not(.ssd-frame) headerbar.default-decoration.titlebar,
 window.appchooser:not(.ssd-frame) headerbar.default-decoration.titlebar, window.shortcuts:not(.ssd-frame) headerbar.default-decoration.titlebar,
-headerbar.default-decoration { min-height: 32px; }
-/* 6 px above, 5 below: the bar is 33 px with its bottom line, as GTK 3's (32 and the line), and a
-   button stands as far from the top as from the line (22 px: 5 and 5; the window's buttons 6 and 6).
-   GTK 4 aligns the buttons on the title's baseline, not on the middle, so even padding is uneven.
-   libadwaita sets the bottom padding again under the same selectors as the heights: named here too. */
+headerbar.default-decoration { min-height: 33px; }
+/* The bar holds its height by min-height alone, with no padding above or below: libadwaita sets the
+   padding again under the same selectors as the heights, named here too. */
 headerbar > windowhandle > box,
 headerbar.default-decoration > windowhandle > box,
 adaptive-preview headerbar.adaptive-mode-flat > windowhandle > box,
@@ -48,17 +46,52 @@ window.print:not(.ssd-frame) headerbar.default-decoration.titlebar > windowhandl
 window.print:not(.ssd-frame) headerbar.titlebar > windowhandle > box,
 window.shortcuts:not(.ssd-frame) headerbar.default-decoration.titlebar > windowhandle > box,
 window.shortcuts:not(.ssd-frame) headerbar.titlebar > windowhandle > box {
-  padding: 6px 4px 5px 4px; }
-/* Buttons of 22 px with type a little smaller (the owner's choice of 05.12, variant B): at 24 px a
-   button nearly filled the 32 px bar. */
-headerbar button { min-height: 22px; min-width: 22px; padding: 0 8px; font-size: 0.92em; }
-headerbar button.image-button { padding: 0 3px; }
-headerbar entry, headerbar spinbutton, headerbar switch, headerbar dropdown > button {
-  min-height: 24px; margin-top: 0; margin-bottom: 0; }
+  padding: 0 4px; }
+/* Every item at the bar's two ends stands in its middle by its own margins: the bar stretches its
+   items to its height, so an item is as tall as the bar less its margins, whatever else is in the
+   bar. The window's 1 px edge lies over the bar's first row, so the space above an item starts
+   under it: 1 + 5 + 22 + 5 = 33 for a button. Entries, drop-downs, switches, spin buttons and
+   whatever else stands there get 24 px (5 above, 4 below), buttons 22, the window's buttons 20. */
+headerbar box.start > *, headerbar box.end > * { margin-top: 5px; margin-bottom: 4px; }
+headerbar box.start > button, headerbar box.end > button,
+headerbar box.start > menubutton, headerbar box.end > menubutton,
+headerbar box.start > splitbutton, headerbar box.end > splitbutton,
+headerbar box.start > .linked, headerbar box.end > .linked { margin-top: 6px; margin-bottom: 5px; }
+headerbar box.start > windowcontrols, headerbar box.end > windowcontrols { margin-top: 7px; margin-bottom: 6px; }
+/* Buttons of 22 px with type a little smaller (the owner's choice of 05.12, variant B). Only the
+   bar's own buttons: a menu the bar opens is a child of its button and keeps libadwaita's sizes. */
+headerbar box.start > button, headerbar box.end > button,
+headerbar box.start > menubutton > button, headerbar box.end > menubutton > button,
+headerbar box.start > splitbutton > button, headerbar box.end > splitbutton > button,
+headerbar box.start > splitbutton > menubutton > button, headerbar box.end > splitbutton > menubutton > button,
+headerbar box.start > .linked > button, headerbar box.end > .linked > button,
+headerbar box.start > .linked > menubutton > button, headerbar box.end > .linked > menubutton > button {
+  min-height: 22px; min-width: 22px; padding: 0 8px; font-size: 0.92em; }
+headerbar box.start > button.image-button, headerbar box.end > button.image-button,
+headerbar box.start > menubutton > button.image-button, headerbar box.end > menubutton > button.image-button,
+headerbar box.start > splitbutton > button.image-button, headerbar box.end > splitbutton > button.image-button,
+headerbar box.start > splitbutton > menubutton > button.image-button, headerbar box.end > splitbutton > menubutton > button.image-button,
+headerbar box.start > .linked > button.image-button, headerbar box.end > .linked > button.image-button,
+headerbar box.start > .linked > menubutton > button.image-button, headerbar box.end > .linked > menubutton > button.image-button {
+  padding: 0 3px; }
+/* The rest at the ends no taller than their 24 px: libadwaita's entries and spin buttons ask 34 */
+headerbar box.start > entry, headerbar box.end > entry,
+headerbar box.start > spinbutton, headerbar box.end > spinbutton,
+headerbar box.start > dropdown > button, headerbar box.end > dropdown > button,
+headerbar box.start > .linked > entry, headerbar box.end > .linked > entry,
+headerbar box.start > .linked > dropdown > button, headerbar box.end > .linked > dropdown > button {
+  min-height: 0; padding-top: 0; padding-bottom: 0; }
+headerbar box.start > spinbutton > text, headerbar box.end > spinbutton > text { padding-top: 0; padding-bottom: 0; }
+headerbar box.start > switch > slider, headerbar box.end > switch > slider { min-width: 14px; min-height: 14px; }
+/* A subtitle under the title is smaller, as GTK 3's, so the title and the subtitle fit in the bar */
+headerbar .subtitle { font-size: 0.75em; }
 /* The window's buttons: circles of 20 px, 4 px apart, as labwc's (the owner, 05.12: too far apart).
-   .image-button, as the title bar's own button rule above, so these win over it. */
+   .image-button, as libadwaita's rule for such buttons, so these win over it. */
 windowcontrols { border-spacing: 0; }
 windowcontrols > button, windowcontrols > button.image-button,
 headerbar.default-decoration windowcontrols > button, headerbar.default-decoration windowcontrols > button.image-button {
   min-height: 20px; min-width: 20px; padding: 0; margin: 0 2px; }
 windowcontrols > button > image, headerbar.default-decoration windowcontrols > button > image { padding: 2px; }
+/* Minimize and maximize under the pointer: a circle of the symbol's own colour, faint, so it shows
+   on any bar, the light flat ones too (a white one did not) */
+windowcontrols > button:hover:not(.close) > image { background-color: alpha(currentColor, 0.15); }

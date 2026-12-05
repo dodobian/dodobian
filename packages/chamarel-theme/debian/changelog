@@ -1,16 +1,20 @@
 chamarel-theme (0.2.1) unstable; urgency=medium
 
   * GTK 4 title bars are 32 px and their bottom line, level with GTK 3's
-    and the labwc title bar: libadwaita drew them at 46 px. Buttons in
-    title bars, GTK 3 and GTK 4, are 22 px with slightly smaller type,
-    standing as far from the top as from the line; the window's own
-    buttons are 20 px.
+    and the labwc title bar: libadwaita drew them at 46 px. That holds
+    whatever stands in the bar (entries, switches, spin buttons, drop-downs,
+    a title with a subtitle, which is smaller): every item stands in the
+    middle by its own margins, entries and the like 24 px. Buttons in title
+    bars, GTK 3 and GTK 4, are 22 px with slightly smaller type; the
+    window's own buttons are 20 px. Menus a GTK 4 title bar opens keep
+    libadwaita's sizes.
   * The window's own buttons in a title bar drawn by the application, GTK 3
     and GTK 4, look as labwc draws them: close a light coral with a dark
-    cross, the hibiscus under the pointer, a quiet circle in an inactive
-    window; minimize and maximize without a circle until pointed at.
+    cross, the hibiscus under the pointer (in an inactive window too), a
+    quiet circle in an inactive window; minimize and maximize without a
+    circle until pointed at, then a faint circle of their symbol's colour.
 
- -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Sat, 05 Dec 2026 16:28:33 +0400
+ -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Sat, 05 Dec 2026 18:37:10 +0400
 
 chamarel-theme (0.2.0) unstable; urgency=medium
 

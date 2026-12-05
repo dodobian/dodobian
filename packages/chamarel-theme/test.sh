@@ -21,15 +21,23 @@
 #     order of showing did not make the places window active), so a selected row under the pointer
 #     in a focused GTK 3 window is read, not measured; checks whose rules differ by focus expect the
 #     colour of the state the widget is in;
-#   - the close button of a GTK 3 title bar is the theme's close colour, faint when its window is
-#     not focused;
+#   - the close button of a GTK 3 title bar is the theme's close colour with a cross of close-fg,
+#     faint (faint-fg) when its window is not focused, the hibiscus (close-hover-fg) under the pointer
+#     even then; maximize under the pointer is a circle of its own symbol's colour at 15 %; the window's
+#     buttons stand 24 px apart, centre to centre (the session's layout, minimize, maximize, close);
 #   - a button in a GTK 4 title bar stands in its middle, as far from the top as from the bottom (GTK 3's
 #     4 px above and below is read, not measured: the test's header bars place a button in the middle
 #     with or without them);
 #   - the default button of a title bar (the file chooser's Open) is drawn in the theme's title-btn
 #     with its label in title-btn-fg, a step darker under the pointer and two pressed, not in the
 #     accent, which is the bar's own colour by day (GTK 3; measured in an unfocused window);
-#   - GTK 4: a header bar is 33 px (32 and the bottom line, as GTK 3's), its close button the theme's close (faint unfocused); it draws a
+#   - GTK 4: a header bar is 33 px (32 and the bottom line, as GTK 3's) whatever stands in it: nothing
+#     but the window's buttons, nothing but its title, an entry, a switch, a spin button, a drop-down, a menu button, a title
+#     with a subtitle (whose glyphs lie whole inside the bar); each of those and the close button
+#     stands in its middle; a button in a menu the bar opens is as tall as under adw-gtk3 alone; the
+#     close button is the theme's close with a cross of close-fg (faint unfocused, the hibiscus
+#     under the pointer even then), maximize under the pointer a circle of its own symbol's colour at
+#     15 %, the window's buttons 24 px apart centre to centre; it draws a
 #     suggested button in the theme's accent, not in libadwaita's blue, accent text
 #     (an .accent label) in the theme's accent, not darkened, and a selected navigation-sidebar row
 #     in the selection colour under the pointer and while pressed. Accent text in a title bar is
@@ -104,6 +112,8 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gio, GLib, Gtk
 
+# the window's buttons the Dodo session shows (dodo-session's gschema override)
+Gtk.Settings.get_default().set_property("gtk-decoration-layout", ":minimize,maximize,close")
 bars = []
 for subtitle in (None, "~/Documents"):
     window = Gtk.Window()
@@ -219,26 +229,70 @@ def hx(c):
     return "%02X%02X%02X" % c if c else "none"
 
 
-def window_close(bar):
-    # "wclose" when the bar's close button is a circle of the theme's close colour, or of faint in an
-    # unfocused window (the colour expected follows the button's own backdrop state): read 4 px in
-    # from its start at half its height, inside the circle and away from the cross
+def pixels(b):
+    # the widget drawn alone on black: a function of (x, y) giving the colour there
     import cairo
-    found = [w for w in buttons(bar, []) if w.get_style_context().has_class("close")]
-    if not found:
-        return "noclosebutton"
-    b = found[0]
     a = b.get_allocation()
     surface = cairo.ImageSurface(cairo.FORMAT_RGB24, a.width, a.height)
     b.draw(cairo.Context(surface))
     surface.flush()
     data, stride = surface.get_data(), surface.get_stride()
-    at = (a.height // 2) * stride + 4 * 4
-    px = tuple(data[at + i] for i in (2, 1, 0))
-    backdrop = bool(b.get_state_flags() & Gtk.StateFlags.BACKDROP)
-    ok, c = b.get_style_context().lookup_color("chamarel_faint" if backdrop else "chamarel_close")
-    want = tuple(round(v * 255) for v in (c.red, c.green, c.blue)) if ok else None
-    return "wclose" if px == want else f"nowclose({hx(px)},want:{hx(want)},backdrop:{backdrop})"
+    return lambda x, y: tuple(data[y * stride + 4 * x + i] for i in (2, 1, 0))
+
+
+def named(widget, name):
+    ok, c = widget.get_style_context().lookup_color(name)
+    return tuple(round(v * 255) for v in (c.red, c.green, c.blue)) if ok else None
+
+
+def bar_button(bar, style):
+    found = [w for w in buttons(bar, []) if w.get_style_context().has_class(style)]
+    return found[0] if found else None
+
+
+def window_close(bar):
+    # "wclose" when the bar's close button is a circle of the theme's close colour with a cross of
+    # close-fg; faint with faint-fg in an unfocused window; the hibiscus with close-hover-fg under the
+    # pointer, unfocused too (the colours expected follow the button's own state). The circle is read
+    # 4 px in from its start at half its height, away from the cross; the cross at the middle.
+    b = bar_button(bar, "close")
+    if b is None:
+        return "noclosebutton"
+    flags = b.get_state_flags()
+    state = "hover" if flags & Gtk.StateFlags.PRELIGHT else "backdrop" if flags & Gtk.StateFlags.BACKDROP else "rest"
+    circle, cross = {"hover": ("chamarel_close_hover", "chamarel_close_hover_fg"),
+                     "backdrop": ("chamarel_faint", "chamarel_faint_fg"),
+                     "rest": ("chamarel_close", "chamarel_close_fg")}[state]
+    a = b.get_allocation()
+    at = pixels(b)
+    px, want = at(4, a.height // 2), named(b, circle)
+    if px != want:
+        return f"nowclose({hx(px)},want:{hx(want)},{state})"
+    px, want = at(a.width // 2, a.height // 2), named(b, cross)
+    return "wclose" if px == want else f"nowcross({hx(px)},want:{hx(want)},{state})"
+
+
+def window_hover(bar):
+    # "whover" when maximize under the pointer is a circle of its own symbol's colour at 15 %: drawn
+    # on black, the circle reads as that colour times 0.15 (within 2), 2 px in from its start (the
+    # symbol's square starts 5 px in)
+    b = bar_button(bar, "maximize")
+    if b is None:
+        return "nomaxbutton"
+    sc = b.get_style_context()
+    c = sc.get_color(sc.get_state())
+    want = tuple(round(v * c.alpha * 0.15 * 255) for v in (c.red, c.green, c.blue))
+    px = pixels(b)(2, b.get_allocation().height // 2)
+    near = all(abs(p - w) <= 2 for p, w in zip(px, want))
+    return "whover" if near and any(px) else f"nowhover({hx(px)},want:{hx(want)})"
+
+
+def window_gap(bar):
+    # "gap24" when the window's buttons (minimize, maximize, close) stand 24 px apart, centre to centre
+    found = [w for w in buttons(bar, []) if w.get_style_context().has_class("titlebutton") and w.get_visible()]
+    centres = sorted(w.get_allocation().x + w.get_allocation().width / 2 for w in found)
+    gaps = [round(b - a) for a, b in zip(centres, centres[1:])]
+    return "gap24" if len(gaps) == 2 and all(g == 24 for g in gaps) else "nogap(" + ",".join(map(str, gaps)) + ")"
 
 
 def default_button(bar):
@@ -309,15 +363,15 @@ def report():
     close = close[0].get_allocated_height() if close else "missing"
     out = [" ".join(str(b.get_allocated_height()) for b in bars), where, close,
            row.get_allocated_height(), selection_bar(side.get_row_at_index(0)), selection_bar(tree),
-           selection_bar(selected_row(places_side))]
+           selection_bar(selected_row(places_side)), window_gap(places_bar)]
     # Measures a frame after their state is set (GTK restyles a widget whose state changed on its
     # next frame): the chooser's Open (it turns Open off again until a file is chosen, so it is
     # switched on first), with its label, then under the pointer and pressed; the places row pressed.
     chooser.set_response_sensitive(Gtk.ResponseType.ACCEPT, True)
     open_button = default_button(bars[2])
     places_row = selected_row(places_side)
-    places_close = [w for w in buttons(places_bar, []) if w.get_style_context().has_class("close")]
-    places_close = places_close[0] if places_close else None
+    places_close = bar_button(places_bar, "close")
+    places_max = bar_button(places_bar, "maximize")
     steps = [
         (None, None, lambda: window_close(places_bar)),
         (places_close, Gtk.StateFlags.BACKDROP, lambda: window_close(places_bar)),
@@ -325,6 +379,8 @@ def report():
         (open_button, Gtk.StateFlags.PRELIGHT, lambda: title_button(open_button, "chamarel_title_btn_hover", "titlehover", label=True)),
         (open_button, Gtk.StateFlags.ACTIVE, lambda: title_button(open_button, "chamarel_title_btn_active", "titleactive", label=True)),
         (places_row, Gtk.StateFlags.ACTIVE, lambda: selection_bar(places_row) if places_row is not None else "norow"),
+        (places_close, Gtk.StateFlags.BACKDROP | Gtk.StateFlags.PRELIGHT, lambda: window_close(places_bar)),
+        (places_max, Gtk.StateFlags.PRELIGHT, lambda: window_hover(places_bar)),
     ]
 
     def in_state():
@@ -348,14 +404,19 @@ GLib.timeout_add(1500, report)
 Gtk.main()
 EOF
 cat > "$run/accent4.py" <<'EOF'
-# Print eight words: "accent" when GTK 4 draws a suggested button in the theme's accent colour
+# Print sixteen words: "accent" when GTK 4 draws a suggested button in the theme's accent colour
 # (the middle of a button without a label is its background), "hb33" when the window's header bar is
-# 33 px, "centred" when a button in it stands in its middle, "wclose" when its close button's circle is the theme's close (or faint, unfocused), "text"
-# when an .accent label is in
-# the accent colour (the middle of a large "I", inside its stem), then "sel" for a selected row of a
-# navigation sidebar under the pointer and while pressed when it keeps the selection colour (read
-# at its end, away from the label), and "wclose" for the close button as in an unfocused window
-# (faint); else what was drawn.
+# 33 px, "centred" when a button in it stands in its middle, "wclose" when its close button's circle
+# is the theme's close (or faint, unfocused), "text" when an .accent label is in the accent colour
+# (the middle of a large "I", inside its stem), "bars" when the header bars of more windows, each
+# with something else in it, are 33 px, "middle" when those things and the close button stand in
+# their bars' middle, "subin" when a subtitle's glyphs lie inside its bar, "gap24" when the window's
+# buttons stand 24 px apart, "wcross" when the close button's cross is close-fg; then "sel" for a
+# selected row of a navigation sidebar under the pointer and while pressed when it keeps the
+# selection colour (read at its end, away from the label), "wclose" for the close button as in an
+# unfocused window (faint), and as in one under the pointer (the hibiscus), "whover" for maximize
+# under the pointer (a circle of its symbol's colour at 15 %); else what was drawn. Last, the
+# height of a button in a menu a header bar opens.
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
@@ -365,6 +426,43 @@ from gi.repository import Gdk, GLib, Graphene, Gtk
 # the interface font the Dodo session sets (dodo-session's gschema override): heights and the place of
 # a button in a title bar follow the font's metrics
 Gtk.Settings.get_default().set_property("gtk-font-name", "Noto Sans 10")
+# and the window's buttons it shows
+Gtk.Settings.get_default().set_property("gtk-decoration-layout", ":minimize,maximize,close")
+# Header bars with something else at their start, or a title with a subtitle, one window each, shown
+# before the window whose states are measured (the window shown last is drawn on every frame)
+matrix = []
+
+
+def matrix_bar(name, item=None, title=None, window_buttons=True):
+    w = Gtk.Window()
+    b = Gtk.HeaderBar(show_title_buttons=window_buttons)
+    if item is not None:
+        b.pack_start(item)
+    if title is not None:
+        b.set_title_widget(title)
+    w.set_titlebar(b)
+    w.set_child(Gtk.Label(label=name))
+    w.present()
+    matrix.append((name, b, item))
+
+
+matrix_bar("plain")
+# and one with only its title, not even the window's buttons: its height is the bar's own
+matrix_bar("bare", window_buttons=False)
+matrix_bar("entry", Gtk.Entry())
+matrix_bar("switch", Gtk.Switch())
+matrix_bar("spin", Gtk.SpinButton.new_with_range(0, 100, 1))
+matrix_bar("drop", Gtk.DropDown.new_from_strings(["One", "Two"]))
+titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+subtitle = Gtk.Label(label="~/Documents")
+subtitle.add_css_class("subtitle")
+titles.append(Gtk.Label(label="Title", css_classes=["title"]))
+titles.append(subtitle)
+matrix_bar("sub", title=titles)
+menu = Gtk.MenuButton(label="Menu")
+menu_item = Gtk.Button(label="Item")
+menu.set_popover(Gtk.Popover(child=menu_item))
+matrix_bar("menu", menu)
 window = Gtk.Window()
 box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
 button = Gtk.Button()
@@ -435,7 +533,75 @@ def drawn(widget, x, name, word):
     return word if px == want else "no%s(%02X%02X%02X,want:%s)" % ((word,) + px + ("%02X%02X%02X" % want if want else "none",))
 
 
+def find_style(widget, style):
+    # the first button of the given class in a bar's window controls
+    if isinstance(widget, Gtk.Button) and widget.has_css_class(style):
+        return widget
+    child = widget.get_first_child()
+    while child is not None:
+        found = find_style(child, style)
+        if found is not None:
+            return found
+        child = child.get_next_sibling()
+    return None
+
+
+def bars33():
+    bad = [f"{name}:{b.get_height()}" for name, b, _ in matrix if b.get_height() != 33]
+    return "bars" if not bad else "nobars(" + ",".join(bad) + ")"
+
+
+def middle():
+    found = [(name, b, item) for name, b, item in matrix if item is not None] + [("close", bar, find_close(bar))]
+    bad = [f"{name}:{centred4(b, item)}" for name, b, item in found if centred4(b, item) != "centred"]
+    return "middle" if not bad else "nomiddle(" + ",".join(bad) + ")"
+
+
+def subin():
+    # the subtitle's glyphs (the ink of its text, where the label draws it) start under the window's
+    # 1 px edge and end 2 px above the bar's last row at least, as GTK 3's
+    b = [b for name, b, _ in matrix if name == "sub"][0]
+    ok, r = subtitle.compute_bounds(b)
+    _, y = subtitle.get_layout_offsets()
+    ink, _ = subtitle.get_layout().get_pixel_extents()
+    top = round(r.get_y()) + y + ink.y
+    bottom = top + ink.height
+    return "subin" if ok and top >= 1 and bottom <= b.get_height() - 1 - 2 else f"cut({top}..{bottom},bar:{b.get_height()})"
+
+
+def gap24(bar):
+    found = [find_style(bar, s) for s in ("minimize", "maximize", "close")]
+    if None in found:
+        return "nowindowbuttons"
+    centres = []
+    for b in found:
+        ok, r = b.compute_bounds(bar)
+        centres.append(r.get_x() + r.get_width() / 2)
+    gaps = [round(b - a) for a, b in zip(centres, centres[1:])]
+    return "gap24" if all(g == 24 for g in gaps) else "nogap(" + ",".join(map(str, gaps)) + ")"
+
+
+def whover(button):
+    # maximize under the pointer: its image is a circle of the image's own colour at 15 % (alpha 38
+    # of 255, within 2), read 3 px in from its start at half its height
+    image = button.get_first_child()
+    w, h = image.get_width(), image.get_height()
+    snapshot = Gtk.Snapshot()
+    Gtk.WidgetPaintable.new(image).snapshot(snapshot, w, h)
+    texture = image.get_native().get_renderer().render_texture(snapshot.to_node(), Graphene.Rect().init(0, 0, w, h))
+    down = Gdk.TextureDownloader.new(texture)
+    down.set_format(Gdk.MemoryFormat.R8G8B8A8)
+    data, stride = down.download_bytes()
+    at = (h // 2) * stride + 4 * 3
+    px = tuple(data.get_data()[at:at + 4])
+    c = image.get_color()
+    want = tuple(round(v * 255) for v in (c.red, c.green, c.blue)) + (round(c.alpha * 0.15 * 255),)
+    near = all(abs(p - q) <= 2 for p, q in zip(px, want))
+    return "whover" if near else "nowhover(%02X%02X%02X/%d,want:%02X%02X%02X/%d)" % (px + want)
+
+
 def report():
+    menu.popup()
     close = find_close(bar)
     backdrop = close is not None and bool(close.get_state_flags() & Gtk.StateFlags.BACKDROP)
     image = close.get_first_child() if close is not None else None
@@ -443,15 +609,22 @@ def report():
            "hb33" if bar.get_height() == 33 else f"nohb33({bar.get_height()})",
            centred4(bar, bar_open),
            drawn(image, lambda w: 3, "chamarel_faint" if backdrop else "chamarel_close", "wclose") if image else "noclosebutton",
-           drawn(label, lambda w: w // 2, "accent_color", "text")]
+           drawn(label, lambda w: w // 2, "accent_color", "text"),
+           bars33(), middle(), subin(), gap24(bar),
+           drawn(image, lambda w: w // 2, "chamarel_faint_fg" if backdrop else "chamarel_close_fg", "wcross") if image else "noclosebutton"]
     # The row under the pointer, then pressed: each state is set, then drawn on a later frame,
     # when GTK has restyled the row.
-    # then the close button as in an unfocused window
+    # then the close button as in an unfocused window, and under the pointer in one; maximize under
+    # the pointer
     row = side.get_row_at_index(0)
+    maximize = find_style(bar, "maximize")
     steps = [
         (row, Gtk.StateFlags.PRELIGHT, lambda: drawn(row, lambda w: w - 8, "theme_selected_bg_color", "sel")),
         (row, Gtk.StateFlags.ACTIVE, lambda: drawn(row, lambda w: w - 8, "theme_selected_bg_color", "sel")),
         (close, Gtk.StateFlags.BACKDROP, lambda: drawn(image, lambda w: 3, "chamarel_faint", "wclose") if image else "noclosebutton"),
+        (close, Gtk.StateFlags.BACKDROP | Gtk.StateFlags.PRELIGHT,
+         lambda: drawn(image, lambda w: 3, "chamarel_close_hover", "wclose") if image else "noclosebutton"),
+        (maximize, Gtk.StateFlags.PRELIGHT, lambda: whover(maximize) if maximize else "nomaxbutton"),
     ]
 
     def in_state():
@@ -460,6 +633,7 @@ def report():
         if widget is not None:
             widget.unset_state_flags(flag)
         if not steps:
+            out.append(menu_item.get_height())
             print(*out, flush=True)
             loop.quit()
             return False
@@ -483,10 +657,14 @@ measure() { # THEME: the measures, in $run/THEME
 }
 # The list row under adw-gtk3 alone, which Chamarel should not change
 measure adw-gtk3
-read -r _ _ _ _ _ adw_row _ _ _ _ _ _ _ _ _ < "$run/adw-gtk3" || { echo "no measure under adw-gtk3 (labwc exit $rc)"; exit 1; }
+read -r _ _ _ _ _ adw_row _ < "$run/adw-gtk3" || { echo "no measure under adw-gtk3 (labwc exit $rc)"; exit 1; }
+# and the height of a button in a menu a GTK 4 header bar opens, the last of its measures
+adw_menu=$(awk '{ print $NF }' "$run/adw-gtk3.4")
+[ -n "$adw_menu" ] || { echo "no GTK 4 measure under adw-gtk3"; tail -n 5 "$run/adw-gtk3.4.err"; exit 1; }
 for t in $themes; do
 	measure "$t"
-	read -r room shown chooser subtitle close row mark tree places wclose wclosed titlebtn titlehover titleactive press < "$run/$t" || {
+	read -r room shown chooser subtitle close row mark tree places gap wclose wclosed titlebtn titlehover titleactive press \
+		wclosehb whover < "$run/$t" || {
 		echo "$t: no measure of the header bars (labwc exit $rc)"; tail -n 5 "$run/$t.err"; exit 1; }
 	bad=
 	[ "$room" = 33 ] || bad="$bad; a header bar with room for a subtitle is $room px"
@@ -499,13 +677,25 @@ for t in $themes; do
 	[ "$mark" = bar ] || { echo "$t: a selected sidebar row has no 3 px bar of its own colour at its start: $mark"; exit 1; }
 	[ "$tree" = bar ] || { echo "$t: a selected row of a sidebar tree view has no 3 px bar at its start: $tree"; exit 1; }
 	[ "$places" = bar ] || { echo "$t: a selected row of the places sidebar has no straight 3 px bar at its start: $places"; exit 1; }
-	[ "$wclose" = wclose ] || { echo "$t: the close button of a GTK 3 title bar is off the theme's close (or faint): $wclose"; exit 1; }
+	[ "$gap" = gap24 ] || { echo "$t: the window's buttons of a GTK 3 title bar are not 24 px apart: $gap"; exit 1; }
+	[ "$wclose" = wclose ] || { echo "$t: the close button of a GTK 3 title bar is off the theme's close (or faint) and its cross: $wclose"; exit 1; }
 	[ "$wclosed" = wclose ] || { echo "$t: the close button of an unfocused GTK 3 window is off the theme's faint: $wclosed"; exit 1; }
+	[ "$wclosehb" = wclose ] || { echo "$t: the close button of an unfocused GTK 3 window under the pointer is off close-hover: $wclosehb"; exit 1; }
+	[ "$whover" = whover ] || { echo "$t: GTK 3 maximize under the pointer is no circle of its symbol's colour at 15 %: $whover"; exit 1; }
 	[ "$titlebtn" = titlebtn ] || { echo "$t: the default button of a title bar is off the theme's title-btn: $titlebtn"; exit 1; }
 	[ "$titlehover" = titlehover ] || { echo "$t: the default button of a title bar under the pointer is off title-btn-hover: $titlehover"; exit 1; }
 	[ "$titleactive" = titleactive ] || { echo "$t: the default button of a title bar pressed is off title-btn-active: $titleactive"; exit 1; }
 	[ "$press" = bar ] || { echo "$t: a selected places row while pressed loses its bar or colour: $press"; exit 1; }
-	read -r accent hb4 centred4 wclose4 text4 hover4 press4 wclosed4 < "$run/$t.4" || { echo "$t: no GTK 4 measure"; tail -n 5 "$run/$t.4.err"; exit 1; }
+	read -r accent hb4 centred4 wclose4 text4 bars4 middle4 subin4 gap4 wcross4 hover4 press4 wclosed4 wclosehb4 whover4 menu4 \
+		< "$run/$t.4" || { echo "$t: no GTK 4 measure"; tail -n 5 "$run/$t.4.err"; exit 1; }
+	[ "$bars4" = bars ] || { echo "$t: a GTK 4 header bar with something else in it is not 33 px: $bars4"; exit 1; }
+	[ "$middle4" = middle ] || { echo "$t: something in a GTK 4 title bar is not in its middle: $middle4"; exit 1; }
+	[ "$subin4" = subin ] || { echo "$t: a subtitle in a GTK 4 title bar is not whole inside it: $subin4"; exit 1; }
+	[ "$gap4" = gap24 ] || { echo "$t: the window's buttons of a GTK 4 title bar are not 24 px apart: $gap4"; exit 1; }
+	[ "$wcross4" = wcross ] || { echo "$t: GTK 4's close button has no cross of close-fg (or faint-fg): $wcross4"; exit 1; }
+	[ "$wclosehb4" = wclose ] || { echo "$t: GTK 4's close button in an unfocused window under the pointer is off close-hover: $wclosehb4"; exit 1; }
+	[ "$whover4" = whover ] || { echo "$t: GTK 4 maximize under the pointer is no circle of its symbol's colour at 15 %: $whover4"; exit 1; }
+	[ "$menu4" = "$adw_menu" ] || { echo "$t: a button in a menu a GTK 4 title bar opens is $menu4 px, $adw_menu under adw-gtk3"; exit 1; }
 	[ "$accent" = accent ] || { echo "$t: GTK 4 draws a suggested button off the theme's accent: $accent"; exit 1; }
 	[ "$hb4" = hb33 ] || { echo "$t: a GTK 4 header bar is not 33 px (32 and the bottom line, as GTK 3's): $hb4"; exit 1; }
 	[ "$centred4" = centred ] || { echo "$t: a button of a GTK 4 title bar is not in its middle: $centred4"; exit 1; }
