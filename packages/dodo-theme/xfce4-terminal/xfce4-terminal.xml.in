@@ -18,9 +18,10 @@
   <property name="color-cursor" type="string" value="@@term-cursor@@"/>
   <property name="color-cursor-foreground" type="string" value="@@term-bg@@"/>
   <property name="color-selection-use-default" type="bool" value="false"/>
-  <property name="color-selection" type="string" value="@@term-sel@@"/>
+  <property name="color-selection" type="string" value="@@term-fg@@"/>
+  <property name="color-selection-background" type="string" value="@@term-sel@@"/>
   <property name="color-bold-is-bright" type="bool" value="false"/>
   <property name="background-mode" type="string" value="TERMINAL_BACKGROUND_TRANSPARENT"/>
-  <property name="background-darkness" type="double" value="0.88"/>
+  <property name="background-darkness" type="double" value="@@term-bg alpha 0.90@@"/>
   <property name="color-palette" type="string" value="@@ansi-black@@;@@ansi-red@@;@@ansi-green@@;@@ansi-yellow@@;@@ansi-blue@@;@@ansi-magenta@@;@@ansi-cyan@@;@@ansi-white@@;@@ansi-bright-black@@;@@ansi-bright-red@@;@@ansi-bright-green@@;@@ansi-bright-yellow@@;@@ansi-bright-blue@@;@@ansi-bright-magenta@@;@@ansi-bright-cyan@@;@@ansi-bright-white@@"/>
 </channel>

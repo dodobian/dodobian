@@ -5,7 +5,11 @@ dodo-theme (0.6.2) unstable; urgency=medium
     cursor and a new ANSI set. Black, bright black, white and bright white
     now go from dark to light, so programs that draw black on white or
     white on black (mc, htop, status lines) keep their text; every colour
-    reads on the background and black text reads on every colour.
+    reads on the background, at its opacity of 0.90 even over a white
+    window, and black text reads on every colour.
+  * A selection is drawn on a sea background in sand text: the selection
+    colour was set as the colour of selected text, so VTE drew the
+    selection in reverse video.
 
  -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Sat, 05 Dec 2026 11:08:31 +0400
 
