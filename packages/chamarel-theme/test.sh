@@ -523,7 +523,9 @@ group = controls()[:3]
 matrix_bar("title-linked", title=boxed(*group, style="linked"), controls=group)
 linked_groups.append(group)
 for level in range(2, 7):
-    alone, group = controls(), controls()[:3]
+    # (no linked group at level 2: one level up is the bar's end itself; title-linked has its
+    # members at level 2)
+    alone, group = controls(), (controls()[:3] if level > 2 else [])
     w = Gtk.Window()
     b = Gtk.HeaderBar()
     # what is packed at the bar's start stands at level 2
@@ -758,14 +760,17 @@ def report():
             menu.popdown()
             find_css(bar_entry, "text").activate_action("misc.insert-emoji", None)
 
-            # read once the chooser is up (its search entry has a height), or give up after 10 s
-            tries = [50]
+            # read once the chooser is up and laid out (its heights the same two ticks running, none
+            # 0), or give up after 10 s
+            seen = {"last": None, "tries": 50}
 
             def emoji_done():
-                tries[0] -= 1
-                if "0" in in_emoji().split(",") and tries[0] > 0:
+                now = in_emoji()
+                seen["tries"] -= 1
+                if (now != seen["last"] or "0" in now.split(",")) and seen["tries"] > 0:
+                    seen["last"] = now
                     return True
-                out.append(in_emoji())
+                out.append(now)
                 print(*out, flush=True)
                 loop.quit()
                 return False
@@ -779,7 +784,16 @@ def report():
     return False
 
 
-GLib.timeout_add(1500, report)
+def when_laid_out(tries=[75]):
+    # measure once every bar has its height (the ladder is many windows), or after 15 s
+    tries[0] -= 1
+    if tries[0] > 0 and any(b.get_height() == 0 for _, b, _ in matrix + [("", bar, None)]):
+        return True
+    report()
+    return False
+
+
+GLib.timeout_add(1500, when_laid_out)
 loop.run()
 EOF
 cat > "$run/chooser4.py" <<'EOF'
