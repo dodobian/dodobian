@@ -10,6 +10,11 @@ dodo-theme (0.6.2) unstable; urgency=medium
   * A selection is drawn on a sea background in sand text: the selection
     colour was set as the colour of selected text, so VTE drew the
     selection in reverse video.
+  * A Midnight Commander skin, chamarel, in the terminal's own colours:
+    panels, editor and viewer on the terminal's background, dialogs and
+    menus black on light grey, only pairs of colours the palette checks.
+    mc's blue panels read at 1.4 and below with these colours. The Dodo
+    session selects it.
 
  -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Sat, 05 Dec 2026 11:08:31 +0400
 

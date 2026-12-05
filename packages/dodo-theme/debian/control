@@ -19,8 +19,8 @@ Description: Dodo look: the Chamarel style, wallpaper, marks and terminal colour
  What makes the Dodo desktop look like itself: it brings the Chamarel
  style (GTK and labwc themes) and the Bibata cursors, and ships the lagoon
  wallpaper (and a blurred copy for the lock screen), the Dodo marks used
- by the panel, the "Night lagoon" colours of xfce4-terminal and a Waybar
- stylesheet.
+ by the panel, the "Night lagoon" colours of xfce4-terminal, a Midnight
+ Commander skin in the terminal's own colours and a Waybar stylesheet.
  .
  Files only: nothing is enabled for existing users; the Dodo session
  (dodo-session) selects all of it.

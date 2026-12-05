@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 The Dodobian authors
+# shellcheck shell=sh
+#
+# Package test, run by packages/build.sh after install (as root, in a clean debian:forky container):
+#   - the Midnight Commander skin is installed where mc looks for a skin by name;
+#   - every colour pair it sets is one the palette checks (brand/palette.json, night): an ANSI
+#     colour on the terminal background ("default"; bright black, "gray", only where nothing has to
+#     be read: a graphic, 3.0), black on a colour, the light ones and the terminal's text on black;
+#     so no pair of mc's own blue panels comes back;
+#   - mc loads it: run in a pseudo-terminal it draws its panels. A skin mc cannot load puts an
+#     error dialog over them, so the panels are not drawn: a skin that does not exist shows that the
+#     check can see it.
+apt-get install -y -qq --no-install-recommends mc >/dev/null
+
+skin=/usr/share/mc/skins/chamarel.ini
+echo "mc skin"
+[ -s "$skin" ] || { echo "no mc skin at $skin"; exit 1; }
+
+# fg;bg[;attributes] after "key =": an empty fg or bg is the terminal's default.
+bad=$(sed -n 's/^[[:space:]]*[a-z_]*[[:space:]]*=[[:space:]]*\([a-z]*;[a-z]*\).*/\1/p' "$skin" | sort -u | while IFS=';' read -r fg bg; do
+	fg=${fg:-default}; bg=${bg:-default}
+	case "$fg;$bg" in
+	default\;default) ;;
+	red\;default | green\;default | brown\;default | blue\;default | magenta\;default | cyan\;default) ;;
+	lightgray\;default | brightred\;default | brightgreen\;default | yellow\;default) ;;
+	brightblue\;default | brightmagenta\;default | brightcyan\;default | white\;default | gray\;default) ;;
+	black\;red | black\;green | black\;brown | black\;blue | black\;magenta | black\;cyan) ;;
+	black\;lightgray | black\;white) ;;
+	default\;black | lightgray\;black | white\;black) ;;
+	*) echo "$fg;$bg" ;;
+	esac
+done)
+[ -z "$bad" ] || { echo "mc skin: pairs the palette does not check: $(echo "$bad" | tr '\n' ' ')"; exit 1; }
+n=$(grep -c ';' "$skin")
+[ "$n" -gt 40 ] || { echo "mc skin: only $n colour lines read: the check above saw too little"; exit 2; }
+
+# <skin name or path> <output file>: mc for three seconds in a pseudo-terminal, then killed; the
+# screen it drew, without the terminal's control sequences, which split its words.
+esc=$(printf '\033')
+mc_run() {
+	HOME=$(mktemp -d) TERM=xterm-256color timeout 3 script -qec "mc --nosubshell -S $1" /dev/null > "$2.raw" 2>&1 || true
+	sed "s/${esc}\[[0-9;?]*[A-Za-z]//g; s/${esc}[()][0-9A-Za-z]//g" "$2.raw" > "$2"
+}
+mc_run /nonexistent/skin /tmp/mc-missing
+! grep -aq 'Left' /tmp/mc-missing || { echo "mc draws its panels over a skin it cannot load: the check is blind"; exit 2; }
+grep -aq 'Unable to' /tmp/mc-missing || { echo "mc ran without its error for a missing skin: the check is blind"; exit 2; }
+mc_run chamarel /tmp/mc-ours
+grep -aq 'Left' /tmp/mc-ours || { echo "mc did not draw its panels with the chamarel skin: $(grep -a 'Unable to' /tmp/mc-ours)"; exit 1; }
+echo "dodo-theme test: ok"
