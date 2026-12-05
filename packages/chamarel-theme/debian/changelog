@@ -1,8 +1,10 @@
 chamarel-theme (0.2.1) unstable; urgency=medium
 
-  * GTK 4 title bars are 32 px, level with the labwc title bar and with
-    GTK 3's: libadwaita drew them at 46 px. Buttons and entries in them are
-    24 px, the window's own buttons 20 px.
+  * GTK 4 title bars are 32 px and their bottom line, level with GTK 3's
+    and the labwc title bar: libadwaita drew them at 46 px. Buttons in
+    title bars, GTK 3 and GTK 4, are 22 px with slightly smaller type,
+    standing as far from the top as from the line; the window's own
+    buttons are 20 px.
   * The window's own buttons in a title bar drawn by the application, GTK 3
     and GTK 4, look as labwc draws them: close a light coral with a dark
     cross, the hibiscus under the pointer, a quiet circle in an inactive

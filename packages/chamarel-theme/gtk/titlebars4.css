@@ -1,4 +1,4 @@
-/* Chamarel GTK 4 title bars: 32 px, level with the labwc title bar and with GTK 3's (decision of 03.12).
+/* Chamarel GTK 4 title bars: 32 px and the bottom line, level with GTK 3's and the labwc title bar (decision of 03.12).
    SPDX-License-Identifier: GPL-2.0-or-later
    libadwaita (through adw-gtk3's gtk-4.0) draws header bars of 46 px with buttons of about 34 px.
    GTK 4 only, imported after apps.css; no colours. Its heights come from selectors of several
@@ -18,11 +18,47 @@ window.print:not(.ssd-frame) headerbar.default-decoration.titlebar, window.pages
 window.aboutdialog:not(.ssd-frame) headerbar.default-decoration.titlebar, window.colorchooser:not(.ssd-frame) headerbar.default-decoration.titlebar,
 window.appchooser:not(.ssd-frame) headerbar.default-decoration.titlebar, window.shortcuts:not(.ssd-frame) headerbar.default-decoration.titlebar,
 headerbar.default-decoration { min-height: 32px; }
-headerbar > windowhandle > box, headerbar.default-decoration > windowhandle > box { padding: 2px 4px; }
-headerbar button { min-height: 24px; min-width: 24px; padding: 0 6px; }
-headerbar button.image-button { padding: 0 4px; }
+/* 6 px above, 5 below: the bar is 33 px with its bottom line, as GTK 3's (32 and the line), and a
+   button stands as far from the top as from the line (22 px: 5 and 5; the window's buttons 6 and 6).
+   GTK 4 aligns the buttons on the title's baseline, not on the middle, so even padding is uneven.
+   libadwaita sets the bottom padding again under the same selectors as the heights: named here too. */
+headerbar > windowhandle > box,
+headerbar.default-decoration > windowhandle > box,
+adaptive-preview headerbar.adaptive-mode-flat > windowhandle > box,
+adaptive-preview headerbar.default-decoration.adaptive-mode-flat > windowhandle > box,
+headerbar.default-decoration.flat > windowhandle > box,
+headerbar.flat > windowhandle > box,
+toolbarview > .bottom-bar headerbar.default-decoration > windowhandle > box,
+toolbarview > .bottom-bar headerbar > windowhandle > box,
+toolbarview > .top-bar headerbar.default-decoration > windowhandle > box,
+toolbarview > .top-bar headerbar > windowhandle > box,
+window.aboutdialog:not(.ssd-frame) headerbar.default-decoration.titlebar > windowhandle > box,
+window.aboutdialog:not(.ssd-frame) headerbar.titlebar > windowhandle > box,
+window.appchooser:not(.ssd-frame) headerbar.default-decoration.titlebar > windowhandle > box,
+window.appchooser:not(.ssd-frame) headerbar.titlebar > windowhandle > box,
+window.colorchooser:not(.ssd-frame) headerbar.default-decoration.titlebar > windowhandle > box,
+window.colorchooser:not(.ssd-frame) headerbar.titlebar > windowhandle > box,
+window:not(.ssd-frame) > headerbar.titlebar.default-decoration > windowhandle > box,
+window:not(.ssd-frame) > headerbar.titlebar > windowhandle > box,
+window:not(.ssd-frame) > .titlebar headerbar.default-decoration > windowhandle > box,
+window:not(.ssd-frame) > .titlebar headerbar > windowhandle > box,
+window.pagesetup:not(.ssd-frame) headerbar.default-decoration.titlebar > windowhandle > box,
+window.pagesetup:not(.ssd-frame) headerbar.titlebar > windowhandle > box,
+window.print:not(.ssd-frame) headerbar.default-decoration.titlebar > windowhandle > box,
+window.print:not(.ssd-frame) headerbar.titlebar > windowhandle > box,
+window.shortcuts:not(.ssd-frame) headerbar.default-decoration.titlebar > windowhandle > box,
+window.shortcuts:not(.ssd-frame) headerbar.titlebar > windowhandle > box {
+  padding: 6px 4px 5px 4px; }
+/* Buttons of 22 px with type a little smaller (the owner's choice of 05.12, variant B): at 24 px a
+   button nearly filled the 32 px bar. */
+headerbar button { min-height: 22px; min-width: 22px; padding: 0 8px; font-size: 0.92em; }
+headerbar button.image-button { padding: 0 3px; }
 headerbar entry, headerbar spinbutton, headerbar switch, headerbar dropdown > button {
   min-height: 24px; margin-top: 0; margin-bottom: 0; }
-windowcontrols > button, headerbar.default-decoration windowcontrols > button {
-  min-height: 20px; min-width: 20px; padding: 0; margin: 0 3px; }
-windowcontrols > button > image, headerbar.default-decoration windowcontrols > button > image { padding: 3px; }
+/* The window's buttons: circles of 20 px, 4 px apart, as labwc's (the owner, 05.12: too far apart).
+   .image-button, as the title bar's own button rule above, so these win over it. */
+windowcontrols { border-spacing: 0; }
+windowcontrols > button, windowcontrols > button.image-button,
+headerbar.default-decoration windowcontrols > button, headerbar.default-decoration windowcontrols > button.image-button {
+  min-height: 20px; min-width: 20px; padding: 0; margin: 0 2px; }
+windowcontrols > button > image, headerbar.default-decoration windowcontrols > button > image { padding: 2px; }

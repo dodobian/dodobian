@@ -23,10 +23,13 @@
 #     colour of the state the widget is in;
 #   - the close button of a GTK 3 title bar is the theme's close colour, faint when its window is
 #     not focused;
+#   - a button in a GTK 4 title bar stands in its middle, as far from the top as from the bottom (GTK 3's
+#     4 px above and below is read, not measured: the test's header bars place a button in the middle
+#     with or without them);
 #   - the default button of a title bar (the file chooser's Open) is drawn in the theme's title-btn
 #     with its label in title-btn-fg, a step darker under the pointer and two pressed, not in the
 #     accent, which is the bar's own colour by day (GTK 3; measured in an unfocused window);
-#   - GTK 4: a header bar is 32 px, its close button the theme's close (faint unfocused); it draws a
+#   - GTK 4: a header bar is 33 px (32 and the bottom line, as GTK 3's), its close button the theme's close (faint unfocused); it draws a
 #     suggested button in the theme's accent, not in libadwaita's blue, accent text
 #     (an .accent label) in the theme's accent, not darkened, and a selected navigation-sidebar row
 #     in the selection colour under the pointer and while pressed. Accent text in a title bar is
@@ -345,9 +348,9 @@ GLib.timeout_add(1500, report)
 Gtk.main()
 EOF
 cat > "$run/accent4.py" <<'EOF'
-# Print seven words: "accent" when GTK 4 draws a suggested button in the theme's accent colour
-# (the middle of a button without a label is its background), "hb32" when the window's header bar is
-# 32 px, "wclose" when its close button's circle is the theme's close (or faint, unfocused), "text"
+# Print eight words: "accent" when GTK 4 draws a suggested button in the theme's accent colour
+# (the middle of a button without a label is its background), "hb33" when the window's header bar is
+# 33 px, "centred" when a button in it stands in its middle, "wclose" when its close button's circle is the theme's close (or faint, unfocused), "text"
 # when an .accent label is in
 # the accent colour (the middle of a large "I", inside its stem), then "sel" for a selected row of a
 # navigation sidebar under the pointer and while pressed when it keeps the selection colour (read
@@ -359,6 +362,9 @@ gi.require_version("Gdk", "4.0")
 gi.require_version("Graphene", "1.0")
 from gi.repository import Gdk, GLib, Graphene, Gtk
 
+# the interface font the Dodo session sets (dodo-session's gschema override): heights and the place of
+# a button in a title bar follow the font's metrics
+Gtk.Settings.get_default().set_property("gtk-font-name", "Noto Sans 10")
 window = Gtk.Window()
 box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
 button = Gtk.Button()
@@ -378,11 +384,25 @@ box.append(label)
 box.append(button)
 box.append(side)
 bar = Gtk.HeaderBar()
+bar_open = Gtk.Button(label="Open")
+bar_open.add_css_class("suggested-action")
+bar.pack_end(bar_open)
 window.set_titlebar(bar)
 window.set_child(box)
 window.present()
 side.select_row(side.get_row_at_index(0))
 loop = GLib.MainLoop()
+
+
+def centred4(bar, b):
+    # "centred" when the button stands as far below the bar's top as above its bottom: the window's
+    # 1 px edge lies over the bar's first row, so the space above starts under it; the bar's bottom
+    # shade is a faint 7 % and reads as part of the space below (GTK 3's bottom line is a real one)
+    ok, r = b.compute_bounds(bar)
+    if not ok:
+        return "nobounds"
+    above, below = round(r.get_y()) - 1, bar.get_height() - round(r.get_y() + r.get_height())
+    return "centred" if above == below else f"nocentred(above:{above},below:{below})"
 
 
 def find_close(widget):
@@ -420,7 +440,8 @@ def report():
     backdrop = close is not None and bool(close.get_state_flags() & Gtk.StateFlags.BACKDROP)
     image = close.get_first_child() if close is not None else None
     out = [drawn(button, lambda w: w // 2, "accent_bg_color", "accent"),
-           "hb32" if bar.get_height() == 32 else f"nohb32({bar.get_height()})",
+           "hb33" if bar.get_height() == 33 else f"nohb33({bar.get_height()})",
+           centred4(bar, bar_open),
            drawn(image, lambda w: 3, "chamarel_faint" if backdrop else "chamarel_close", "wclose") if image else "noclosebutton",
            drawn(label, lambda w: w // 2, "accent_color", "text")]
     # The row under the pointer, then pressed: each state is set, then drawn on a later frame,
@@ -484,9 +505,10 @@ for t in $themes; do
 	[ "$titlehover" = titlehover ] || { echo "$t: the default button of a title bar under the pointer is off title-btn-hover: $titlehover"; exit 1; }
 	[ "$titleactive" = titleactive ] || { echo "$t: the default button of a title bar pressed is off title-btn-active: $titleactive"; exit 1; }
 	[ "$press" = bar ] || { echo "$t: a selected places row while pressed loses its bar or colour: $press"; exit 1; }
-	read -r accent hb4 wclose4 text4 hover4 press4 wclosed4 < "$run/$t.4" || { echo "$t: no GTK 4 measure"; tail -n 5 "$run/$t.4.err"; exit 1; }
+	read -r accent hb4 centred4 wclose4 text4 hover4 press4 wclosed4 < "$run/$t.4" || { echo "$t: no GTK 4 measure"; tail -n 5 "$run/$t.4.err"; exit 1; }
 	[ "$accent" = accent ] || { echo "$t: GTK 4 draws a suggested button off the theme's accent: $accent"; exit 1; }
-	[ "$hb4" = hb32 ] || { echo "$t: a GTK 4 header bar is not 32 px: $hb4"; exit 1; }
+	[ "$hb4" = hb33 ] || { echo "$t: a GTK 4 header bar is not 33 px (32 and the bottom line, as GTK 3's): $hb4"; exit 1; }
+	[ "$centred4" = centred ] || { echo "$t: a button of a GTK 4 title bar is not in its middle: $centred4"; exit 1; }
 	[ "$wclose4" = wclose ] || { echo "$t: GTK 4's close button is off the theme's close (or faint): $wclose4"; exit 1; }
 	[ "$text4" = text ] || { echo "$t: GTK 4 draws accent text off the theme's accent: $text4"; exit 1; }
 	[ "$hover4" = sel ] || { echo "$t: GTK 4: a selected sidebar row under the pointer loses its colour: $hover4"; exit 1; }

@@ -66,6 +66,10 @@ headerbar button.suggested-action:not(.flat):not(.titlebutton) label { color: @@
 headerbar button.titlebutton.close:not(.appmenu) { background-color: @@close@@; color: @@close-fg@@; }
 headerbar button.titlebutton.close:hover:not(.appmenu) { background-color: @@close-hover@@; color: @@close-hover-fg@@; }
 headerbar button.titlebutton.close:backdrop:not(.appmenu) { background-color: @@faint@@; color: @@faint-fg@@; }
+/* GTK 3 paints the button's colour over with a stronger rule; the icon takes its own. */
+headerbar button.titlebutton.close:not(.appmenu) image { color: @@close-fg@@; }
+headerbar button.titlebutton.close:hover:not(.appmenu) image { color: @@close-hover-fg@@; }
+headerbar button.titlebutton.close:backdrop:not(.appmenu) image { color: @@faint-fg@@; }
 headerbar button.titlebutton:not(.close):not(.appmenu) { background-color: transparent; }
 headerbar button.titlebutton:hover:not(.close):not(.appmenu) { background-color: @@title-fg rgba 0.15@@; }
 windowcontrols > button.close > image { background-color: @@close@@; color: @@close-fg@@; }

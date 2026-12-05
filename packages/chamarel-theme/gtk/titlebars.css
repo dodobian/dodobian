@@ -4,8 +4,13 @@
    bars of about 32 px. GTK 3 only: GTK 4 and libadwaita keep their own sizes. The rules name
    .titlebar because adw-gtk3's do, and the more specific selector wins. */
 headerbar.titlebar, .titlebar:not(headerbar) { min-height: 32px; padding: 0 4px; }
-.titlebar button { min-height: 24px; min-width: 24px; padding: 0 5px; margin-top: 0; margin-bottom: 0; }
-.titlebar button.titlebutton { min-height: 20px; min-width: 20px; margin: 0 3px; padding: 0; }
+/* Buttons of 22 px with type a little smaller (the owner's choice of 05.12, variant B), 4 px above and
+   below (a GTK 3 button with its label is 24 px: 4 + 24 + 4 = 32): a GTK 3 header bar stretches its
+   buttons to its own height otherwise. */
+.titlebar button { min-height: 22px; min-width: 22px; padding: 0 8px; margin-top: 4px; margin-bottom: 4px; font-size: 0.92em; }
+.titlebar button.image-button { padding: 0 3px; }
+/* The window's buttons 4 px apart, as labwc's: GTK 3 puts 6 px between them itself, not through CSS. */
+.titlebar button.titlebutton { min-height: 20px; min-width: 20px; margin: 0 -1px; padding: 0; }
 .titlebar entry, .titlebar spinbutton, .titlebar combobox button, .titlebar switch {
   min-height: 24px; padding-top: 0; padding-bottom: 0; margin-top: 0; margin-bottom: 0; }
 
