@@ -38,6 +38,9 @@
 @define-color chamarel_title_btn_fg @@title-btn-fg@@;
 @define-color chamarel_title_btn_hover @@title-btn-hover@@;
 @define-color chamarel_title_btn_active @@title-btn-active@@;
+/* The window's close button, by name, for the package test too. */
+@define-color chamarel_close @@close@@;
+@define-color chamarel_faint @@faint@@;
 
 /* Title bars drawn by the applications themselves follow the labwc ones: the inactive one is
    quiet, so its text takes the quiet colour instead of the active title's. */
@@ -55,6 +58,21 @@ headerbar button.suggested-action:hover:not(.flat):not(.titlebutton) {
 headerbar button.suggested-action:active:not(.flat):not(.titlebutton) {
   background-image: none; background-color: @@title-btn-active@@; color: @@title-btn-fg@@; }
 headerbar button.suggested-action:not(.flat):not(.titlebutton) label { color: @@title-btn-fg@@; }
+/* The window's own buttons in a title bar drawn by the application (GTK 3 header bars, GTK 4
+   window controls), as labwc draws them: close a light coral with a dark cross, the hibiscus under
+   the pointer, a quiet circle in an inactive window; minimize and maximize without a circle until
+   the pointer is over them. The selectors match adw-gtk3's in strength, later. GTK 3 knows no
+   windowcontrols, GTK 4 no titlebutton: each version takes its own rules. */
+headerbar button.titlebutton.close:not(.appmenu) { background-color: @@close@@; color: @@close-fg@@; }
+headerbar button.titlebutton.close:hover:not(.appmenu) { background-color: @@close-hover@@; color: @@close-hover-fg@@; }
+headerbar button.titlebutton.close:backdrop:not(.appmenu) { background-color: @@faint@@; color: @@faint-fg@@; }
+headerbar button.titlebutton:not(.close):not(.appmenu) { background-color: transparent; }
+headerbar button.titlebutton:hover:not(.close):not(.appmenu) { background-color: @@title-fg rgba 0.15@@; }
+windowcontrols > button.close > image { background-color: @@close@@; color: @@close-fg@@; }
+windowcontrols > button.close:hover > image { background-color: @@close-hover@@; color: @@close-hover-fg@@; }
+windowcontrols > button.close:backdrop > image { background-color: @@faint@@; color: @@faint-fg@@; }
+windowcontrols > button:not(.close) > image { background-color: transparent; }
+windowcontrols > button:hover:not(.close) > image { background-color: @@title-fg rgba 0.15@@; }
 /* Off (Open before a file is chosen): the same button, faded; WCAG asks no contrast of a control
    that is off, and adw-gtk3's translucent accent would be sea on the sea bar. */
 headerbar button.suggested-action:disabled:not(.flat):not(.titlebutton),

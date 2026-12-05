@@ -17,13 +17,17 @@
 #     of the places sidebar (file dialogs) starts with a 3 px bar of the theme's sel-mark, straight
 #     from the row's top, then the selection colour (drawn on its own with cairo; GTK 3; their
 #     contrast is theme.py's); the places row keeps both while pressed (state flag set by hand).
-#     No window is active under headless labwc (no input device gives focus), so every row is
-#     measured as in an unfocused window; there the :backdrop rule holds the colour, and a selected
-#     row under the pointer in a focused GTK 3 window is not seen (its rule is read, not measured);
+#     Which of the test's windows labwc treats as focused is not up to the test (present() and the
+#     order of showing did not make the places window active), so a selected row under the pointer
+#     in a focused GTK 3 window is read, not measured; checks whose rules differ by focus expect the
+#     colour of the state the widget is in;
+#   - the close button of a GTK 3 title bar is the theme's close colour, faint when its window is
+#     not focused;
 #   - the default button of a title bar (the file chooser's Open) is drawn in the theme's title-btn
 #     with its label in title-btn-fg, a step darker under the pointer and two pressed, not in the
 #     accent, which is the bar's own colour by day (GTK 3; measured in an unfocused window);
-#   - GTK 4 draws a suggested button in the theme's accent, not in libadwaita's blue, accent text
+#   - GTK 4: a header bar is 32 px, its close button the theme's close (faint unfocused); it draws a
+#     suggested button in the theme's accent, not in libadwaita's blue, accent text
 #     (an .accent label) in the theme's accent, not darkened, and a selected navigation-sidebar row
 #     in the selection colour under the pointer and while pressed. Accent text in a title bar is
 #     the accent, the bar's own sea by day: rare, and left so (an override reached the bar's menus).
@@ -155,6 +159,10 @@ tree_window.show_all()
 tree.get_selection().select_path(Gtk.TreePath(0))
 # The places sidebar of GTK's file dialogs, its home selected: a rounded row in adw-gtk3
 places_window = Gtk.Window()
+# its own title bar with the window's buttons: the window shown last is drawn on every frame, so its
+# close button is restyled when its state changes (a covered window's is not)
+places_bar = Gtk.HeaderBar(title="Places", show_close_button=True)
+places_window.set_titlebar(places_bar)
 places_side = Gtk.PlacesSidebar()
 places_side.set_location(Gio.File.new_for_path(GLib.get_home_dir()))
 places_window.add(places_side)
@@ -206,6 +214,28 @@ def selection_bar(selected):
 
 def hx(c):
     return "%02X%02X%02X" % c if c else "none"
+
+
+def window_close(bar):
+    # "wclose" when the bar's close button is a circle of the theme's close colour, or of faint in an
+    # unfocused window (the colour expected follows the button's own backdrop state): read 4 px in
+    # from its start at half its height, inside the circle and away from the cross
+    import cairo
+    found = [w for w in buttons(bar, []) if w.get_style_context().has_class("close")]
+    if not found:
+        return "noclosebutton"
+    b = found[0]
+    a = b.get_allocation()
+    surface = cairo.ImageSurface(cairo.FORMAT_RGB24, a.width, a.height)
+    b.draw(cairo.Context(surface))
+    surface.flush()
+    data, stride = surface.get_data(), surface.get_stride()
+    at = (a.height // 2) * stride + 4 * 4
+    px = tuple(data[at + i] for i in (2, 1, 0))
+    backdrop = bool(b.get_state_flags() & Gtk.StateFlags.BACKDROP)
+    ok, c = b.get_style_context().lookup_color("chamarel_faint" if backdrop else "chamarel_close")
+    want = tuple(round(v * 255) for v in (c.red, c.green, c.blue)) if ok else None
+    return "wclose" if px == want else f"nowclose({hx(px)},want:{hx(want)},backdrop:{backdrop})"
 
 
 def default_button(bar):
@@ -283,7 +313,11 @@ def report():
     chooser.set_response_sensitive(Gtk.ResponseType.ACCEPT, True)
     open_button = default_button(bars[2])
     places_row = selected_row(places_side)
+    places_close = [w for w in buttons(places_bar, []) if w.get_style_context().has_class("close")]
+    places_close = places_close[0] if places_close else None
     steps = [
+        (None, None, lambda: window_close(places_bar)),
+        (places_close, Gtk.StateFlags.BACKDROP, lambda: window_close(places_bar)),
         (None, None, lambda: title_button(open_button, "chamarel_title_btn", "titlebtn", label=True)),
         (open_button, Gtk.StateFlags.PRELIGHT, lambda: title_button(open_button, "chamarel_title_btn_hover", "titlehover", label=True)),
         (open_button, Gtk.StateFlags.ACTIVE, lambda: title_button(open_button, "chamarel_title_btn_active", "titleactive", label=True)),
@@ -311,11 +345,14 @@ GLib.timeout_add(1500, report)
 Gtk.main()
 EOF
 cat > "$run/accent4.py" <<'EOF'
-# Print four words: "accent" when GTK 4 draws a suggested button in the theme's accent colour
-# (the middle of a button without a label is its background), "text" when an .accent label is in
+# Print seven words: "accent" when GTK 4 draws a suggested button in the theme's accent colour
+# (the middle of a button without a label is its background), "hb32" when the window's header bar is
+# 32 px, "wclose" when its close button's circle is the theme's close (or faint, unfocused), "text"
+# when an .accent label is in
 # the accent colour (the middle of a large "I", inside its stem), then "sel" for a selected row of a
 # navigation sidebar under the pointer and while pressed when it keeps the selection colour (read
-# at its end, away from the label); else what was drawn.
+# at its end, away from the label), and "wclose" for the close button as in an unfocused window
+# (faint); else what was drawn.
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
@@ -340,10 +377,25 @@ Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), big, Gtk.ST
 box.append(label)
 box.append(button)
 box.append(side)
+bar = Gtk.HeaderBar()
+window.set_titlebar(bar)
 window.set_child(box)
 window.present()
 side.select_row(side.get_row_at_index(0))
 loop = GLib.MainLoop()
+
+
+def find_close(widget):
+    # the close button of the bar's window controls
+    if isinstance(widget, Gtk.Button) and widget.has_css_class("close"):
+        return widget
+    child = widget.get_first_child()
+    while child is not None:
+        found = find_close(child)
+        if found is not None:
+            return found
+        child = child.get_next_sibling()
+    return None
 
 
 def drawn(widget, x, name, word):
@@ -364,22 +416,36 @@ def drawn(widget, x, name, word):
 
 
 def report():
+    close = find_close(bar)
+    backdrop = close is not None and bool(close.get_state_flags() & Gtk.StateFlags.BACKDROP)
+    image = close.get_first_child() if close is not None else None
     out = [drawn(button, lambda w: w // 2, "accent_bg_color", "accent"),
+           "hb32" if bar.get_height() == 32 else f"nohb32({bar.get_height()})",
+           drawn(image, lambda w: 3, "chamarel_faint" if backdrop else "chamarel_close", "wclose") if image else "noclosebutton",
            drawn(label, lambda w: w // 2, "accent_color", "text")]
     # The row under the pointer, then pressed: each state is set, then drawn on a later frame,
     # when GTK has restyled the row.
-    row, states = side.get_row_at_index(0), [Gtk.StateFlags.PRELIGHT, Gtk.StateFlags.ACTIVE]
+    # then the close button as in an unfocused window
+    row = side.get_row_at_index(0)
+    steps = [
+        (row, Gtk.StateFlags.PRELIGHT, lambda: drawn(row, lambda w: w - 8, "theme_selected_bg_color", "sel")),
+        (row, Gtk.StateFlags.ACTIVE, lambda: drawn(row, lambda w: w - 8, "theme_selected_bg_color", "sel")),
+        (close, Gtk.StateFlags.BACKDROP, lambda: drawn(image, lambda w: 3, "chamarel_faint", "wclose") if image else "noclosebutton"),
+    ]
 
     def in_state():
-        out.append(drawn(row, lambda w: w - 8, "theme_selected_bg_color", "sel"))
-        row.unset_state_flags(states.pop(0))
-        if not states:
+        widget, flag, read = steps.pop(0)
+        out.append(read())
+        if widget is not None:
+            widget.unset_state_flags(flag)
+        if not steps:
             print(*out, flush=True)
             loop.quit()
             return False
-        row.set_state_flags(states[0], False)
+        if steps[0][0] is not None:
+            steps[0][0].set_state_flags(steps[0][1], False)
         return True
-    row.set_state_flags(states[0], False)
+    row.set_state_flags(steps[0][1], False)
     GLib.timeout_add(300, in_state)
     return False
 
@@ -396,10 +462,10 @@ measure() { # THEME: the measures, in $run/THEME
 }
 # The list row under adw-gtk3 alone, which Chamarel should not change
 measure adw-gtk3
-read -r _ _ _ _ _ adw_row _ _ _ _ _ _ _ < "$run/adw-gtk3" || { echo "no measure under adw-gtk3 (labwc exit $rc)"; exit 1; }
+read -r _ _ _ _ _ adw_row _ _ _ _ _ _ _ _ _ < "$run/adw-gtk3" || { echo "no measure under adw-gtk3 (labwc exit $rc)"; exit 1; }
 for t in $themes; do
 	measure "$t"
-	read -r room shown chooser subtitle close row mark tree places titlebtn titlehover titleactive press < "$run/$t" || {
+	read -r room shown chooser subtitle close row mark tree places wclose wclosed titlebtn titlehover titleactive press < "$run/$t" || {
 		echo "$t: no measure of the header bars (labwc exit $rc)"; tail -n 5 "$run/$t.err"; exit 1; }
 	bad=
 	[ "$room" = 33 ] || bad="$bad; a header bar with room for a subtitle is $room px"
@@ -412,14 +478,19 @@ for t in $themes; do
 	[ "$mark" = bar ] || { echo "$t: a selected sidebar row has no 3 px bar of its own colour at its start: $mark"; exit 1; }
 	[ "$tree" = bar ] || { echo "$t: a selected row of a sidebar tree view has no 3 px bar at its start: $tree"; exit 1; }
 	[ "$places" = bar ] || { echo "$t: a selected row of the places sidebar has no straight 3 px bar at its start: $places"; exit 1; }
+	[ "$wclose" = wclose ] || { echo "$t: the close button of a GTK 3 title bar is off the theme's close (or faint): $wclose"; exit 1; }
+	[ "$wclosed" = wclose ] || { echo "$t: the close button of an unfocused GTK 3 window is off the theme's faint: $wclosed"; exit 1; }
 	[ "$titlebtn" = titlebtn ] || { echo "$t: the default button of a title bar is off the theme's title-btn: $titlebtn"; exit 1; }
 	[ "$titlehover" = titlehover ] || { echo "$t: the default button of a title bar under the pointer is off title-btn-hover: $titlehover"; exit 1; }
 	[ "$titleactive" = titleactive ] || { echo "$t: the default button of a title bar pressed is off title-btn-active: $titleactive"; exit 1; }
 	[ "$press" = bar ] || { echo "$t: a selected places row while pressed loses its bar or colour: $press"; exit 1; }
-	read -r accent text4 hover4 press4 < "$run/$t.4" || { echo "$t: no GTK 4 measure"; tail -n 5 "$run/$t.4.err"; exit 1; }
+	read -r accent hb4 wclose4 text4 hover4 press4 wclosed4 < "$run/$t.4" || { echo "$t: no GTK 4 measure"; tail -n 5 "$run/$t.4.err"; exit 1; }
 	[ "$accent" = accent ] || { echo "$t: GTK 4 draws a suggested button off the theme's accent: $accent"; exit 1; }
+	[ "$hb4" = hb32 ] || { echo "$t: a GTK 4 header bar is not 32 px: $hb4"; exit 1; }
+	[ "$wclose4" = wclose ] || { echo "$t: GTK 4's close button is off the theme's close (or faint): $wclose4"; exit 1; }
 	[ "$text4" = text ] || { echo "$t: GTK 4 draws accent text off the theme's accent: $text4"; exit 1; }
 	[ "$hover4" = sel ] || { echo "$t: GTK 4: a selected sidebar row under the pointer loses its colour: $hover4"; exit 1; }
+	[ "$wclosed4" = wclose ] || { echo "$t: GTK 4's close button in an unfocused window is off the theme's faint: $wclosed4"; exit 1; }
 	[ "$press4" = sel ] || { echo "$t: GTK 4: a selected sidebar row while pressed loses its colour: $press4"; exit 1; }
 done
 echo "theme test: ok"

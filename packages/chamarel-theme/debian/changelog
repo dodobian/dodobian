@@ -1,3 +1,15 @@
+chamarel-theme (0.2.1) unstable; urgency=medium
+
+  * GTK 4 title bars are 32 px, level with the labwc title bar and with
+    GTK 3's: libadwaita drew them at 46 px. Buttons and entries in them are
+    24 px, the window's own buttons 20 px.
+  * The window's own buttons in a title bar drawn by the application, GTK 3
+    and GTK 4, look as labwc draws them: close a light coral with a dark
+    cross, the hibiscus under the pointer, a quiet circle in an inactive
+    window; minimize and maximize without a circle until pointed at.
+
+ -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Sat, 05 Dec 2026 16:28:33 +0400
+
 chamarel-theme (0.2.0) unstable; urgency=medium
 
   * Palette v2. The active title bar is a warm sea (#256657) by day and a

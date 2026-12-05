@@ -1,0 +1,28 @@
+/* Chamarel GTK 4 title bars: 32 px, level with the labwc title bar and with GTK 3's (decision of 03.12).
+   SPDX-License-Identifier: GPL-2.0-or-later
+   libadwaita (through adw-gtk3's gtk-4.0) draws header bars of 46 px with buttons of about 34 px.
+   GTK 4 only, imported after apps.css; no colours. Its heights come from selectors of several
+   strengths (a window's title bar, a toolbar view's top bar, some kinds of window): each is named
+   here as written there, so the same strength, later, wins. */
+headerbar,
+window:not(.ssd-frame) > headerbar.titlebar, window:not(.ssd-frame) > .titlebar headerbar,
+window:not(.ssd-frame) > headerbar.titlebar.default-decoration, window:not(.ssd-frame) > .titlebar headerbar.default-decoration,
+toolbarview > .top-bar headerbar, toolbarview > .bottom-bar headerbar, headerbar.flat,
+toolbarview > .top-bar headerbar.default-decoration, toolbarview > .bottom-bar headerbar.default-decoration, headerbar.default-decoration.flat,
+toolbarview > .top-bar .collapse-spacing headerbar, toolbarview > .bottom-bar .collapse-spacing headerbar,
+toolbarview > .top-bar .collapse-spacing headerbar.default-decoration, toolbarview > .bottom-bar .collapse-spacing headerbar.default-decoration,
+window.print:not(.ssd-frame) headerbar.titlebar, window.pagesetup:not(.ssd-frame) headerbar.titlebar,
+window.aboutdialog:not(.ssd-frame) headerbar.titlebar, window.colorchooser:not(.ssd-frame) headerbar.titlebar,
+window.appchooser:not(.ssd-frame) headerbar.titlebar, window.shortcuts:not(.ssd-frame) headerbar.titlebar,
+window.print:not(.ssd-frame) headerbar.default-decoration.titlebar, window.pagesetup:not(.ssd-frame) headerbar.default-decoration.titlebar,
+window.aboutdialog:not(.ssd-frame) headerbar.default-decoration.titlebar, window.colorchooser:not(.ssd-frame) headerbar.default-decoration.titlebar,
+window.appchooser:not(.ssd-frame) headerbar.default-decoration.titlebar, window.shortcuts:not(.ssd-frame) headerbar.default-decoration.titlebar,
+headerbar.default-decoration { min-height: 32px; }
+headerbar > windowhandle > box, headerbar.default-decoration > windowhandle > box { padding: 2px 4px; }
+headerbar button { min-height: 24px; min-width: 24px; padding: 0 6px; }
+headerbar button.image-button { padding: 0 4px; }
+headerbar entry, headerbar spinbutton, headerbar switch, headerbar dropdown > button {
+  min-height: 24px; margin-top: 0; margin-bottom: 0; }
+windowcontrols > button, headerbar.default-decoration windowcontrols > button {
+  min-height: 20px; min-width: 20px; padding: 0; margin: 0 3px; }
+windowcontrols > button > image, headerbar.default-decoration windowcontrols > button > image { padding: 3px; }

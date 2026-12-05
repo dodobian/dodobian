@@ -40,7 +40,9 @@ while read -r theme apps shell; do
 	# from adw-gtk3's tweaks (GTK 4 only, no colours: the same in every theme).
 	cp "gtk/apps-$apps.css" "$d/gtk-4.0/apps.css"
 	cp gtk/gtk4.css "$d/gtk-4.0/gtk4.css"
-	printf '@import url("file://%s/%s/gtk-4.0/gtk.css");\n@import url("apps.css");\n@import url("gtk4.css");\n' \
+	# Title bars of 32 px, GTK 4 too (no colours, the same in every theme)
+	cp gtk/titlebars4.css "$d/gtk-4.0/titlebars.css"
+	printf '@import url("file://%s/%s/gtk-4.0/gtk.css");\n@import url("apps.css");\n@import url("gtk4.css");\n@import url("titlebars.css");\n' \
 		"$base" "$adw" > "$d/gtk-4.0/gtk.css"
 
 	cat "labwc/frames-$apps" "labwc/shell-$shell" > "$d/labwc/themerc"
