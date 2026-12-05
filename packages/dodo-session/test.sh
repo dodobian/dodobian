@@ -34,12 +34,11 @@
 #     started from the panel a systemd scope of its own), the session hands it to the systemd
 #     units and takes it back at the end, and warns when Debian's libxfce4ui replaces ours (seen
 #     through stand-ins for systemctl, dbus-update-activation-environment and dpkg-query);
-#   - Midnight Commander: the session sets MC_SKIN=chamarel (dodo-theme's skin) for the programs it
-#     starts and its systemd units, and takes it back at the end, never at the start (the user may
-#     keep one in environment.d); it leaves MC_SKIN alone when the user set it, chose a skin in
-#     mc's ini (where MC_SKIN would win over that choice) or the ini cannot be read; skin=default,
-#     which mc writes itself, is no choice. That a user's MC_SKIN is not taken back at the end is
-#     read, not run (one session per test);
+#   - Midnight Commander: at the first login the session writes skin=chamarel (dodo-theme's skin)
+#     into the user's mc ini, in its [Midnight-Commander] section, when that names no skin or mc's
+#     own default, keeping every other line; it keeps a skin the user chose, edits a linked ini in
+#     place, never touches the ini again once its marker is there, and leaves an ini it cannot read
+#     (or a link to nothing) alone without the marker, to try again; the session run gets the skin;
 #   - the lock script: it leaves an existing lock alone, locks over a stale marker, waits for a
 #     gtklock that has not locked yet,
 #     returns only once gtklock has locked, and
@@ -53,31 +52,55 @@ echo "scripts"
 for f in /usr/bin/dodo-session /usr/libexec/dodo-session/* /usr/share/dodo-session/common.sh; do dash -n "$f"; done
 echo "mc skin"
 cases=$(mktemp -d)
+chmod 755 "$cases" # the cases run as nobody must reach their home in it
 trap 'rm -rf "$cases"' EXIT
-# <label> <wanted: chamarel or empty> <shell set-up>: mc_skin in a subshell of its own, without
-# set -e, as the session runs it (set -u only).
+# <label> <wanted state> <shell set-up>: mc_skin_once in a subshell of its own, without set -e, as
+# the session runs it (set -u only); the state is "skin=<the [Midnight-Commander] skin, none
+# without an ini, unread when unreadable> mark=<yes|no>" and, when the set-up made them, "keep=<yes|
+# no>" for the line auto_save_setup=true and "link=<yes|no>" for the ini still being a link.
 mc_case() {
 	got=$(
 		set +e
-		h=$(mktemp -d -p "$cases"); HOME=$h; unset MC_SKIN XDG_CONFIG_HOME
+		h=$(mktemp -d -p "$cases"); HOME=$h; unset XDG_CONFIG_HOME XDG_STATE_HOME
+		as_nobody=
 		eval "$3"
-		. /usr/share/dodo-session/common.sh
-		mc_skin
+		if [ -n "$as_nobody" ]; then
+			# root reads and writes anything: a file the user cannot read or write needs a user
+			chown -R nobody "$h"
+			setpriv --reuid=nobody --regid=nogroup --clear-groups env HOME="$h" \
+				sh -c '. /usr/share/dodo-session/common.sh; mc_skin_once' >/dev/null 2>&1
+		else
+			. /usr/share/dodo-session/common.sh
+			mc_skin_once >/dev/null
+		fi
+		ini=${XDG_CONFIG_HOME:-$HOME/.config}/mc/ini
+		if [ ! -e "$ini" ]; then skin=none
+		elif [ ! -f "$ini" ]; then skin=unread
+		else skin=$(awk '/^\[/ { in_mc = ($0 == "[Midnight-Commander]") } in_mc && /^skin=/ { sub(/^skin=/, ""); print; exit }' "$ini")
+		fi
+		state="skin=${skin:-none} mark=$([ -e "$HOME/.local/state/dodo/mc-skin" ] && echo yes || echo no)"
+		[ ! -e "$HOME/keep" ] || state="$state keep=$(grep -qx 'auto_save_setup=true' "$ini" && echo yes || echo no)"
+		[ ! -e "$HOME/link" ] || state="$state link=$([ -L "$ini" ] && echo yes || echo no)"
+		echo "$state"
 	)
 	[ "$got" = "$2" ] || { echo "mc skin: $1: got '$got', wanted '$2'"; exit 1; }
 }
-mc_case "no mc config" chamarel ':'
-# shellcheck disable=SC2016 # the set-up is evaluated in the case; $HOME must stay literal
-mc_case "mc config without a skin" chamarel 'mkdir -p "$HOME/.config/mc"; printf "[Midnight-Commander]\nauto_save_setup=true\n" > "$HOME/.config/mc/ini"'
-# shellcheck disable=SC2016 # the set-up is evaluated in the case; $HOME must stay literal
-mc_case "a skin chosen in mc" '' 'mkdir -p "$HOME/.config/mc"; printf "[Midnight-Commander]\nskin=dark\n" > "$HOME/.config/mc/ini"'
-# shellcheck disable=SC2016 # the set-up is evaluated in the case; $HOME must stay literal
-mc_case "a skin chosen, XDG_CONFIG_HOME elsewhere" '' 'export XDG_CONFIG_HOME="$HOME/cfg"; mkdir -p "$HOME/cfg/mc"; printf "skin = dark\n" > "$HOME/cfg/mc/ini"'
-mc_case "MC_SKIN set by the user" '' 'export MC_SKIN=dark'
-# shellcheck disable=SC2016 # the set-up is evaluated in the case; $HOME must stay literal
-mc_case "skin=default, which mc writes itself" chamarel 'mkdir -p "$HOME/.config/mc"; printf "[Midnight-Commander]\nskin=default \n" > "$HOME/.config/mc/ini"'
-# shellcheck disable=SC2016 # the set-up is evaluated in the case; $HOME must stay literal
-mc_case "an ini that cannot be read" '' 'mkdir -p "$HOME/.config/mc/ini"'
+mc_case "no mc config" 'skin=chamarel mark=yes' ':'
+# shellcheck disable=SC2016 # the set-ups are evaluated in the case; $HOME must stay literal
+{
+mc_case "mc config without a skin" 'skin=chamarel mark=yes keep=yes' 'touch "$HOME/keep"; mkdir -p "$HOME/.config/mc"; printf "[Midnight-Commander]\nauto_save_setup=true\n[Layout]\nmessage_visible=true\n" > "$HOME/.config/mc/ini"'
+mc_case "skin=default, which mc writes itself" 'skin=chamarel mark=yes keep=yes' 'touch "$HOME/keep"; mkdir -p "$HOME/.config/mc"; printf "[Midnight-Commander]\nauto_save_setup=true\nskin=default \n" > "$HOME/.config/mc/ini"'
+mc_case "a skin chosen in mc" 'skin=dark mark=yes' 'mkdir -p "$HOME/.config/mc"; printf "[Midnight-Commander]\nskin=dark\n" > "$HOME/.config/mc/ini"'
+mc_case "a skin in another section only" 'skin=chamarel mark=yes' 'mkdir -p "$HOME/.config/mc"; printf "[Other]\nskin=dark\n" > "$HOME/.config/mc/ini"'
+mc_case "XDG_CONFIG_HOME elsewhere" 'skin=dark mark=yes' 'export XDG_CONFIG_HOME="$HOME/cfg"; mkdir -p "$HOME/cfg/mc"; printf "[Midnight-Commander]\nskin=dark\n" > "$HOME/cfg/mc/ini"'
+mc_case "the marker is there: never again" 'skin=none mark=yes' 'mkdir -p "$HOME/.local/state/dodo"; touch "$HOME/.local/state/dodo/mc-skin"'
+mc_case "an ini that cannot be read" 'skin=unread mark=no' 'mkdir -p "$HOME/.config/mc/ini"'
+mc_case "run as another user, as the next two" 'skin=chamarel mark=yes' 'as_nobody=1; mkdir -p "$HOME/.config/mc"; printf "[Midnight-Commander]\n" > "$HOME/.config/mc/ini"'
+mc_case "an ini the user cannot read: kept whole" 'skin=none mark=no keep=yes' 'as_nobody=1; touch "$HOME/keep"; mkdir -p "$HOME/.config/mc"; printf "[Midnight-Commander]\nauto_save_setup=true\n" > "$HOME/.config/mc/ini"; chmod 200 "$HOME/.config/mc/ini"'
+mc_case "an ini the user cannot write" 'skin=none mark=no' 'as_nobody=1; mkdir -p "$HOME/.config/mc"; printf "[Midnight-Commander]\n" > "$HOME/.config/mc/ini"; chmod 400 "$HOME/.config/mc/ini"'
+mc_case "an ini that links to nothing" 'skin=none mark=no link=yes' 'touch "$HOME/link"; mkdir -p "$HOME/.config/mc"; ln -s "$HOME/gone" "$HOME/.config/mc/ini"'
+mc_case "an ini that is a link" 'skin=chamarel mark=yes link=yes' 'touch "$HOME/link"; mkdir -p "$HOME/.config/mc" "$HOME/dots"; printf "[Midnight-Commander]\n" > "$HOME/dots/ini"; ln -s "$HOME/dots/ini" "$HOME/.config/mc/ini"'
+}
 names=$(dpkg -L dodo-session | while read -r f; do [ -f "$f" ] && grep -lE "Virtual-[0-9]|DP-[0-9]|HDMI-[A-Z]-[0-9]" "$f"; done || true)
 [ -z "$names" ] || { echo "monitor names in: $names"; exit 1; }
 
@@ -97,7 +120,6 @@ printf 'primary = ,NOPE-9,, HEADLESS-1\npinned = HEADLESS-2\nlock-background = %
 # of the lock screen for a human, and leave.
 cat > "$run/home/.config/labwc/autostart" <<EOF
 printf '%s' "\${XFCE_SPAWN_SCOPE-unset}" > $run/spawn-scope
-printf '%s' "\${MC_SKIN-unset}" > $run/mc-skin
 sleep 2
 cp -r "\$XDG_RUNTIME_DIR/dodo" $run/snap/
 touch "\$XDG_RUNTIME_DIR/dodo-locked"
@@ -151,11 +173,10 @@ grep -q '^activation --systemd .*XFCE_SPAWN_SCOPE' "$run/calls" \
 awk '/^activation --systemd .*XFCE_SPAWN_SCOPE/ { given = NR } /^systemctl .*unset-environment .*XFCE_SPAWN_SCOPE/ { taken = NR }
 	END { exit !(given && taken > given) }' "$run/calls" \
 	|| { echo "XFCE_SPAWN_SCOPE outlives the session in systemd"; exit 1; }
-# The same for MC_SKIN (no mc config in this home: the session's skin).
-[ "$(cat "$run/mc-skin")" = chamarel ] || { echo "the session does not set MC_SKIN=chamarel: $(cat "$run/mc-skin")"; exit 1; }
-awk '/^activation --systemd .*MC_SKIN/ { given = NR } /^systemctl .*unset-environment .*MC_SKIN/ { taken = NR; if (!given) early = NR }
-	END { exit !(given && taken > given && !early) }' "$run/calls" \
-	|| { echo "MC_SKIN does not reach the systemd units, outlives the session there, or the user's is taken at the start"; exit 1; }
+# The session run (no mc config in this home) gives mc its skin and says so.
+grep -qx 'skin=chamarel' "$run/home/.config/mc/ini" 2>/dev/null \
+	|| { echo "the session did not give mc the chamarel skin"; exit 1; }
+grep -q "mc skin: chamarel in " "$log" || { echo "the session log does not say it set mc's skin"; exit 1; }
 grep -q "warning: libxfce4ui-2-0 4.20.2-2 is not a Dodobian build" "$log" \
 	|| { echo "no warning when Debian's libxfce4ui replaces ours"; exit 1; }
 grep -q "ignoring pinned=" "$log"

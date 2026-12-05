@@ -37,19 +37,38 @@ runtime_dir() {
 	printf '%s/dodo' "${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR is not set}"
 }
 
-# The Midnight Commander skin the session gives (dodo-theme's chamarel, in the terminal's own
-# colours), or nothing when the user chose one: MC_SKIN already set, or a skin= in mc's ini, which
-# MC_SKIN would override. mc writes skin=default itself when it saves its setup, so default is no
-# choice (one who picked mc's default skin on purpose cannot be told apart). An ini that cannot be
-# read is no answer: the session leaves mc alone.
-mc_skin() {
-	[ -z "${MC_SKIN:-}" ] || return 0
+# Midnight Commander takes dodo-theme's chamarel skin, in the terminal's own colours, once: at the
+# first Dodo login the user's mc ini gets skin=chamarel in its [Midnight-Commander] section when it
+# names no skin there or mc's own default (which mc writes itself on saving), and a marker keeps
+# the session from touching the ini again, so a skin picked in mc later stays. The ini is edited in
+# place (a link stays a link). An ini that cannot be read or written is left alone and tried again
+# at the next login; a skin set for the whole machine in mc's global files is not looked for.
+# Prints what it did, for the log.
+mc_skin_once() (
+	mark=${XDG_STATE_HOME:-$HOME/.local/state}/dodo/mc-skin
 	ini=${XDG_CONFIG_HOME:-$HOME/.config}/mc/ini
-	chosen=
-	if [ -e "$ini" ]; then
-		chosen=$(sed -n 's/^[[:space:]]*skin[[:space:]]*=[[:space:]]*//p' "$ini") || return 0
+	[ ! -e "$mark" ] || exit 0
+	if [ -L "$ini" ] && [ ! -e "$ini" ]; then
+		echo "mc skin: $ini links to nothing: left alone"; exit 0
 	fi
-	case $(printf '%s' "$chosen" | tr -d '[:space:]') in
-	'' | default) echo chamarel ;;
-	esac
-}
+	if [ -e "$ini" ]; then
+		new=$(awk '
+			/^\[/ { if (in_mc && !done) { print "skin=chamarel"; done = 1 } in_mc = ($0 == "[Midnight-Commander]"); if (in_mc) seen = 1 }
+			in_mc && !done && /^[[:space:]]*skin[[:space:]]*=/ {
+				v = $0; sub(/^[^=]*=[[:space:]]*/, "", v); sub(/[[:space:]]+$/, "", v); done = 1
+				if (v == "" || v == "default") { print "skin=chamarel"; next }
+			}
+			{ print }
+			END { if (!done) { if (!seen) print "[Midnight-Commander]"; print "skin=chamarel" } }
+		' "$ini") || { echo "mc skin: cannot read $ini: left alone"; exit 0; }
+		printf '%s\n' "$new" > "$ini" || { echo "mc skin: cannot write $ini: left alone"; exit 0; }
+	else
+		if ! { mkdir -p "${ini%/*}" && printf '[Midnight-Commander]\nskin=chamarel\n' > "$ini"; }; then
+			echo "mc skin: cannot write $ini: left alone"; exit 0
+		fi
+	fi
+	if ! { mkdir -p "${mark%/*}" && : > "$mark"; }; then
+		echo "mc skin: cannot write $mark"; exit 0
+	fi
+	echo "mc skin: $(awk '/^\[/ { in_mc = ($0 == "[Midnight-Commander]") } in_mc && /^[[:space:]]*skin[[:space:]]*=/ { sub(/^[^=]*=[[:space:]]*/, ""); print; exit }' "$ini") in $ini"
+)

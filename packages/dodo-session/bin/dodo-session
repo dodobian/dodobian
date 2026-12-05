@@ -27,9 +27,9 @@ export DODO_SESSION=1
 # Our libxfce4ui: a program started from the panel, its menus or the desktop goes into a systemd
 # scope of its own, so restarting or losing the panel does not close it.
 export XFCE_SPAWN_SCOPE=1
-# Midnight Commander in the terminal's colours, unless the user chose a skin in mc.
-skin=$(mc_skin)
-[ -z "$skin" ] || export MC_SKIN="$skin"
+# Midnight Commander in the terminal's colours: its skin set once, at the first Dodo login.
+mc=$(mc_skin_once)
+[ -z "$mc" ] || say "$mc"
 
 # session.conf: primary= (desktop icons, one name or a comma-separated list; spaces around the
 # commas and empty names are dropped).
@@ -110,7 +110,5 @@ if [ "$rc" != 0 ] && [ $(($(date +%s) - t0)) -lt 5 ] && [ -z "${WLR_RENDERER_FOR
 fi
 say "labwc exited with $rc"
 clean
-# MC_SKIN only when the session set it: the user may keep one of their own in environment.d.
-[ -z "$skin" ] || systemctl --user unset-environment MC_SKIN 2>/dev/null
 rm -rf "$rt"
 exit "$rc"
