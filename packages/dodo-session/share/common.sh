@@ -42,16 +42,17 @@ runtime_dir() {
 # names no skin there or mc's own default (which mc writes itself on saving), and a marker keeps
 # the session from touching the ini again, so a skin picked in mc later stays. The new ini is
 # written next to the file a link points to and moved over it, so a link stays a link and a write
-# that fails (a full disk) leaves the old ini whole. An ini that cannot be read or written, a link
-# to nothing, or MC_HOME (mc then reads another ini) is left alone and tried again at the next
-# login; a skin set for the whole machine in mc's global files is not looked for.
+# that fails (a full disk) leaves the old ini whole; a hard link to the ini, its ACLs and extended
+# attributes are not carried over to the new file. An ini that cannot be read or written, a link
+# to nothing, or MC_PROFILE_ROOT (mc then reads its ini under that root) is left alone and tried
+# again at the next login; a skin set for the whole machine in mc's global files is not looked for.
 # Prints what it did, for the log.
 mc_skin_once() (
 	mark=${XDG_STATE_HOME:-$HOME/.local/state}/dodo/mc-skin
 	ini=${XDG_CONFIG_HOME:-$HOME/.config}/mc/ini
 	[ ! -e "$mark" ] || exit 0
-	if [ -n "${MC_HOME:-}" ]; then
-		echo "mc skin: MC_HOME is set, mc reads its ini there: left alone"; exit 0
+	if [ -n "${MC_PROFILE_ROOT:-}" ]; then
+		echo "mc skin: MC_PROFILE_ROOT is set, mc reads its ini there: left alone"; exit 0
 	fi
 	if [ -L "$ini" ] && [ ! -e "$ini" ]; then
 		echo "mc skin: $ini links to nothing: left alone"; exit 0
@@ -72,6 +73,8 @@ mc_skin_once() (
 			END { if (!done) { if (!seen) print "[Midnight-Commander]"; print "skin=chamarel" } }
 		' "$ini") || { echo "mc skin: cannot read $ini: left alone"; exit 0; }
 		tmp=$(mktemp "${target%/*}/.ini.dodo.XXXXXX") || { echo "mc skin: cannot write next to $target: left alone"; exit 0; }
+		trap 'rm -f -- "$tmp"' EXIT
+		trap 'exit 1' INT TERM HUP
 		if ! { printf '%s\n' "$new" > "$tmp" && chmod --reference="$target" "$tmp" && mv -f -- "$tmp" "$target"; }; then
 			rm -f -- "$tmp"; echo "mc skin: cannot write $ini: left alone"; exit 0
 		fi

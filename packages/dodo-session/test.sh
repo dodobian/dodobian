@@ -61,7 +61,7 @@ trap 'rm -rf "$cases"' EXIT
 mc_case() {
 	got=$(
 		set +e
-		h=$(mktemp -d -p "$cases"); HOME=$h; unset XDG_CONFIG_HOME XDG_STATE_HOME
+		h=$(mktemp -d -p "$cases"); HOME=$h; unset XDG_CONFIG_HOME XDG_STATE_HOME MC_PROFILE_ROOT
 		as_nobody=
 		eval "$3"
 		if [ -n "$as_nobody" ]; then
@@ -94,7 +94,7 @@ mc_case "mc config without a skin" 'skin=chamarel mark=yes keep=yes' 'touch "$HO
 mc_case "skin=default, which mc writes itself" 'skin=chamarel mark=yes keep=yes' 'touch "$HOME/keep"; mkdir -p "$HOME/.config/mc"; printf "[Midnight-Commander]\nauto_save_setup=true\nskin=default \n" > "$HOME/.config/mc/ini"'
 mc_case "a skin chosen in mc" 'skin=dark mark=yes' 'mkdir -p "$HOME/.config/mc"; printf "[Midnight-Commander]\nskin=dark\n" > "$HOME/.config/mc/ini"'
 mc_case "a section header with a space and CR line ends" 'skin=chamarel mark=yes sections=1' 'touch "$HOME/count"; mkdir -p "$HOME/.config/mc"; printf "[Midnight-Commander] \r\nskin=default\r\n[Layout]\r\n" > "$HOME/.config/mc/ini"'
-mc_case "MC_HOME: mc reads another ini" 'skin=none mark=no' 'export MC_HOME="$HOME/m"'
+mc_case "MC_PROFILE_ROOT: mc reads another ini" 'skin=none mark=no' 'export MC_PROFILE_ROOT="$HOME/m"'
 mc_case "a skin in another section only" 'skin=chamarel mark=yes' 'mkdir -p "$HOME/.config/mc"; printf "[Other]\nskin=dark\n" > "$HOME/.config/mc/ini"'
 mc_case "XDG_CONFIG_HOME elsewhere" 'skin=dark mark=yes' 'export XDG_CONFIG_HOME="$HOME/cfg"; mkdir -p "$HOME/cfg/mc"; printf "[Midnight-Commander]\nskin=dark\n" > "$HOME/cfg/mc/ini"'
 mc_case "the marker is there: never again" 'skin=none mark=yes' 'mkdir -p "$HOME/.local/state/dodo"; touch "$HOME/.local/state/dodo/mc-skin"'

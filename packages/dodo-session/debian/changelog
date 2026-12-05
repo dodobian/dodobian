@@ -6,7 +6,7 @@ dodo-session (0.12.2) unstable; urgency=medium
     default (which mc writes itself), then never touches it again, so a
     skin picked in mc later stays. The ini is written next to the file and
     moved over it, so a failed write leaves it whole and a link stays a
-    link; with MC_HOME set the session leaves mc alone. Depend on dodo-theme
+    link; with MC_PROFILE_ROOT set the session leaves mc alone. Depend on dodo-theme
     0.6.2, which ships the skin.
 
  -- dmitrax <4255553+dmitrax@users.noreply.github.com>  Sat, 05 Dec 2026 13:10:57 +0400
