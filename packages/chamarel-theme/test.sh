@@ -407,7 +407,16 @@ def report():
     GLib.timeout_add(500, in_state)
 
 
-GLib.timeout_add(1500, report)
+def when_laid_out(tries=[75]):
+    # measure once every bar has its height, asked every 200 ms after the first 1.5 s, 15 s at most
+    tries[0] -= 1
+    if tries[0] > 0 and any(b.get_allocated_height() <= 1 for b in bars + [places_bar]):
+        return True
+    report()
+    return False
+
+
+GLib.timeout_add(1500, lambda: GLib.timeout_add(200, when_laid_out) and False)
 Gtk.main()
 EOF
 cat > "$run/accent4.py" <<'EOF'
@@ -785,7 +794,8 @@ def report():
 
 
 def when_laid_out(tries=[75]):
-    # measure once every bar has its height (the ladder is many windows), or after 15 s
+    # measure once every bar has its height (the ladder is many windows): asked every 200 ms after
+    # the first 1.5 s, 15 s at most
     tries[0] -= 1
     if tries[0] > 0 and any(b.get_height() == 0 for _, b, _ in matrix + [("", bar, None)]):
         return True
@@ -793,7 +803,7 @@ def when_laid_out(tries=[75]):
     return False
 
 
-GLib.timeout_add(1500, when_laid_out)
+GLib.timeout_add(1500, lambda: GLib.timeout_add(200, when_laid_out) and False)
 loop.run()
 EOF
 cat > "$run/chooser4.py" <<'EOF'
