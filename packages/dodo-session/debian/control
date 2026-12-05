@@ -14,7 +14,7 @@ Architecture: all
 Depends: ${misc:Depends},
  chamarel-icon-theme,
  dbus-bin,
- dodo-theme (>= 0.6.1),
+ dodo-theme (>= 0.6.2),
  fonts-font-awesome,
  fonts-jetbrains-mono,
  fonts-noto-core,

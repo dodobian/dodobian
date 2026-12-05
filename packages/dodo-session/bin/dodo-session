@@ -27,6 +27,9 @@ export DODO_SESSION=1
 # Our libxfce4ui: a program started from the panel, its menus or the desktop goes into a systemd
 # scope of its own, so restarting or losing the panel does not close it.
 export XFCE_SPAWN_SCOPE=1
+# Midnight Commander in the terminal's colours, unless the user chose a skin in mc.
+skin=$(mc_skin)
+[ -z "$skin" ] || export MC_SKIN="$skin"
 
 # session.conf: primary= (desktop icons, one name or a comma-separated list; spaces around the
 # commas and empty names are dropped).
@@ -86,7 +89,7 @@ clean() {
 	systemctl --user stop xdg-desktop-portal.service xdg-desktop-portal-gtk.service \
 		xdg-desktop-portal-wlr.service 2>/dev/null
 	systemctl --user unset-environment WAYLAND_DISPLAY DODO_SESSION \
-		XFW_PRIMARY_MONITOR XFCE_SPAWN_SCOPE XDG_CONFIG_DIRS 2>/dev/null
+		XFW_PRIMARY_MONITOR XFCE_SPAWN_SCOPE MC_SKIN XDG_CONFIG_DIRS 2>/dev/null
 	systemctl --user reset-failed 2>/dev/null
 }
 clean

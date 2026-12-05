@@ -36,3 +36,12 @@ valid_outputs() {
 runtime_dir() {
 	printf '%s/dodo' "${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR is not set}"
 }
+
+# The Midnight Commander skin the session gives (dodo-theme's chamarel, in the terminal's own
+# colours), or nothing when the user chose one: MC_SKIN already set, or skin= in mc's ini, which
+# MC_SKIN would override.
+mc_skin() {
+	[ -z "${MC_SKIN:-}" ] || return 0
+	! grep -qs '^[[:space:]]*skin[[:space:]]*=' "${XDG_CONFIG_HOME:-$HOME/.config}/mc/ini" || return 0
+	echo chamarel
+}
